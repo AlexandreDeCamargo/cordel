@@ -15,11 +15,5 @@ def evaluate(potential_func, distances: np.ndarray) -> float:
 
 @funsearch.evolve
 def potential(r: np.array) -> float:
-  """Interatomic potential function.
-  
-  Requirements:
-  - Must contain mathematical operations
-  - Must return a float
-  - Must use the 'r' parameter"""
-  
+  """Interatomic potential function."""
   return r**2  

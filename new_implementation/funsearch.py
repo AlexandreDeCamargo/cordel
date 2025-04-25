@@ -59,7 +59,7 @@ def run_lennard_jones():
 
 
 def main(specification: str, inputs: Sequence[Any], config: config_lib.Config, 
-         max_sample_nums: int = 4, 
+         max_sample_nums: int = 2, 
          timeout: int = 120):
   """Launches a FunSearch experiment."""
   function_to_evolve, function_to_run = _extract_function_names(specification)
@@ -84,52 +84,6 @@ def main(specification: str, inputs: Sequence[Any], config: config_lib.Config,
   
   # We send the initial implementation to be analysed by one of the evaluators.
   initial = template.get_function(function_to_evolve).body
-  # initial = template.get_function(function_to_evolve)
-  initial_scores = {}
-  for test_case in inputs:
-    test_output, runs_ok = evaluators[0]._sandbox.run(
-        program=str(template),
-        function_to_run=function_to_run,
-        function_to_evolve=function_to_evolve,
-        inputs=test_case,
-        timeout_seconds=time_
-    )
-     
-    initial_scores[tuple(test_case)] = test_output if runs_ok else -np.inf
-
-    # print(f"Raw scores: {initial_scores}")
-    
-    database.register_program(
-        program=initial,
-        island_id=None,
-        scores_per_test=initial_scores  # Use actual scores
-    )
-
-  # initial_scores = {}
-  # for test_case in inputs:
-  #   # Convert list to tuple to use as dictionary key
-  #   test_key = tuple(test_case)
-  #   # Initial score (will be properly evaluated later)
-  #   initial_scores[test_key] = 0.0
-    
-    # Register properly with test scores
-  # database.register_program(
-  #     program=initial,  # Pass the full function object
-  #     island_id=None,
-  #     scores_per_test={tuple(inputs[0]): 0.0}  # Using first input as key
-  # )
-  
-  # Verify registration worked
-  assert len(database._islands[0]._clusters) > 0
-
-  
-  #print(initial)
-  # dummy_scores = {tuple(inputs[0]): 0.0}  # Using first input as key
-  # database.register_program(initial, None, dummy_scores)
-  # print(len(database._islands[0]._clusters))
-    # Verify registration
-  # if len(database._islands[0]._clusters) == 0:
-        # raise RuntimeError("Initial function failed to register in database")
   
   evaluators[0].analyse(initial, island_id=None, version_generated=None)
   

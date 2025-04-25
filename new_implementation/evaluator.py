@@ -106,8 +106,8 @@ def _sample_to_program(
     """Returns the compiled generated function and the full runnable program."""
     # print('generated_code',generated_code)
     body = _trim_function_body(generated_code)
-    print('generated_code',generated_code)
-    print('body',body)
+    # print('generated_code',generated_code)
+    # print('body',body)
     # assert 0 
     if version_generated is not None:
         body = code_manipulation.rename_function_calls(
@@ -118,9 +118,7 @@ def _sample_to_program(
     #   print('body',body) 
     program = copy.deepcopy(template)
     evolved_function = program.get_function(function_to_evolve)
-    evolved_function.body = body
-    # print('evolved_function',evolved_function)
-    print('program',str(program))    
+    evolved_function.body = body 
     return evolved_function, str(program)
 
 
@@ -283,11 +281,6 @@ class Evaluator:
             sample, version_generated, self._template, self._function_to_evolve)
         
 
-        # print(f"Island ID: {island_id}")
-        # print(f"Sample Preview:\n{sample}...")
-        # assert 0 
-        # print('new_function',new_function)
-        # print('new_pgro',program)
         scores_per_test = {}
         evaluate_time = time.time()  # Start timing
         print(50*'-')
@@ -300,9 +293,10 @@ class Evaluator:
                 timeout_seconds=self._timeout_seconds,
                 **kwargs
             )
-            print('test_output',test_output)
-            # print('program',program)
-            # print(runs_ok)
+            print('test_output',test_output) 
+            print('program',program)
+            print(runs_ok)
+            # assert 0 
            
             
             if (runs_ok and not _calls_ancestor(program, self._function_to_evolve)

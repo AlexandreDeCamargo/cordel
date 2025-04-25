@@ -110,6 +110,7 @@ class ProgramsDatabase:
   def get_prompt(self) -> Prompt:
     """Returns a prompt containing implementations from one chosen island."""
     island_id = np.random.randint(len(self._islands))
+    
     code, version_generated = self._islands[island_id].get_prompt() 
  
     return Prompt(code, version_generated, island_id)
@@ -178,7 +179,7 @@ class ProgramsDatabase:
     """Prints all functions that received scores."""
     print("\n" + "="*60)
     print("SCORED FUNCTIONS:")
-    
+
     for island in self._islands:
         for sig, cluster in island._clusters.items():
             print(f"\nScore: {cluster.score:.4f}")
@@ -249,8 +250,7 @@ class Island:
   def get_prompt(self) -> tuple[str, int]:
     """Constructs a prompt containing functions from this island."""
     signatures = list(self._clusters.keys())
-    # print(signatures) 
-    # assert 0  
+   
     # print(signatures)
     cluster_scores = np.array(
         [self._clusters[signature].score for signature in signatures])
@@ -284,9 +284,12 @@ class Island:
       scores.append(cluster.score)
 
     indices = np.argsort(scores)
+    # print('indices',indices)
     sorted_implementations = [implementations[i] for i in indices]
     version_generated = len(sorted_implementations) + 1
+    # print('sorted_implementations',sorted_implementations)
     return self._generate_prompt(sorted_implementations), version_generated
+    
   
   
 
@@ -294,16 +297,20 @@ class Island:
       self,
       implementations: Sequence[code_manipulation.Function]) -> str:
     """Creates a prompt containing a sequence of function `implementations`."""
-    for impl in implementations:
-        if isinstance(impl, str):
-            raise ValueError(f"Expected Function, got string: {impl}")
+    # for impl in implementations:
+    #     if isinstance(impl, str):
+    #         print(impl)
+    #         assert 0 
+    #         raise ValueError(f"Expected Function, got string: {impl}")
     implementations = copy.deepcopy(implementations)  # We will mutate these.
+    # print('implementations',implementations)
     # print('implementations',implementations)
     # assert 0 
     # Format the names and docstrings of functions to be included in the prompt.
     
     versioned_functions: list[code_manipulation.Function] = []
     for i, implementation in enumerate(implementations):
+     
       new_function_name = f'{self._function_to_evolve}_v{i}'
       implementation.name = new_function_name
       
@@ -328,10 +335,10 @@ class Island:
                    f'`{self._function_to_evolve}_v{next_version - 1}`.'),
     )
     versioned_functions.append(header)
-
+    
     # Replace functions in the template with the list constructed here.
     prompt = dataclasses.replace(self._template, functions=versioned_functions)
-    
+    # print('prompt',str(prompt))
     return str(prompt)
 
 

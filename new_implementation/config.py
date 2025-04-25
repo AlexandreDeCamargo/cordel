@@ -31,8 +31,8 @@ class ProgramsDatabaseConfig:
         sampling temperature.
   """
   functions_per_prompt: int = 1
-  num_islands: int = 1
-  reset_period: int = 300
+  num_islands: int = 2
+  reset_period: int = 60 
   cluster_sampling_temperature_init: float = 0.1
   cluster_sampling_temperature_period: int = 300
 
