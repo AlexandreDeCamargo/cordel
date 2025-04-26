@@ -14,6 +14,5 @@ def evaluate(potential_func, distances: np.ndarray) -> float:
   return -normalized_rmse
 
 @funsearch.evolve
-def potential(r: np.array) -> float:
-  """Interatomic potential function."""
+def lennard_jones_potential(r: np.array) -> float:
   return r**2  

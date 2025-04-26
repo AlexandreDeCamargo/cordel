@@ -27,6 +27,8 @@ import scipy
 import code_manipulation
 import config as config_lib
 
+import profil
+
 Signature = tuple[float, ...]
 ScoresPerTest = Mapping[Any, float]
 
@@ -120,6 +122,7 @@ class ProgramsDatabase:
       program: code_manipulation.Function,
       island_id: int,
       scores_per_test: ScoresPerTest,
+      **kwargs 
   ) -> None:
     """Registers `program` in the specified island."""
     self._islands[island_id].register_program(program, scores_per_test)
@@ -129,12 +132,24 @@ class ProgramsDatabase:
       self._best_scores_per_test_per_island[island_id] = scores_per_test
       self._best_score_per_island[island_id] = score
       logging.info('Best score of island %d increased to %s', island_id, score)
+    
+    profiler: profil.Profiler = kwargs.get('profiler', None)
+    if profiler:
+        global_sample_nums = kwargs.get('global_sample_nums', None)
+        sample_time = kwargs.get('sample_time', None)
+        evaluate_time = kwargs.get('evaluate_time', None)
+        program.score = score
+        program.global_sample_nums = global_sample_nums
+        program.sample_time = sample_time
+        program.evaluate_time = evaluate_time
+        profiler.register_function(program)
 
   def register_program(
       self,
       program: code_manipulation.Function,
       island_id: int | None,
       scores_per_test: ScoresPerTest,
+      **kwargs, 
   ) -> None:
     """Registers `program` in the database."""
     # In an asynchronous implementation we should consider the possibility of
@@ -144,9 +159,9 @@ class ProgramsDatabase:
     if island_id is None:
       # This is a program added at the beginning, so adding it to all islands.
       for island_id in range(len(self._islands)):
-        self._register_program_in_island(program, island_id, scores_per_test)
+        self._register_program_in_island(program, island_id, scores_per_test,**kwargs )
     else:
-      self._register_program_in_island(program, island_id, scores_per_test)
+      self._register_program_in_island(program, island_id, scores_per_test,**kwargs )
 
     # Check whether it is time to reset an island.
     if (time.time() - self._last_reset_time > self._config.reset_period):
@@ -182,7 +197,7 @@ class ProgramsDatabase:
 
     for island in self._islands:
         for sig, cluster in island._clusters.items():
-            print(f"\nScore: {cluster.score:.4f}")
+            print(f"\nScore: {cluster.score}")
             print(str(cluster.sample_program()))
             print("-"*40)
     

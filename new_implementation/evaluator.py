@@ -54,27 +54,6 @@ class _FunctionLineVisitor(ast.NodeVisitor):
     return self._function_end_line
 
 
-# def _trim_function_body(generated_code: str) -> str:
-#   """Extracts the body of the generated function, trimming anything after it."""
-#   if not generated_code:
-#     return ''
-#   code = f'def fake_function_header():\n{generated_code}'
-#   tree = None
-#   # We keep trying and deleting code from the end until the parser succeeds.
-#   while tree is None:
-#     try:
-#       tree = ast.parse(code)
-#     except SyntaxError as e:
-#       code = '\n'.join(code.splitlines()[:e.lineno - 1])
-#   if not code:
-#     # Nothing could be saved from `generated_code`
-#     return ''
-
-#   visitor = _FunctionLineVisitor('fake_function_header')
-#   visitor.visit(tree)
-#   body_lines = code.splitlines()[1:visitor.function_end_line]
-#   return '\n'.join(body_lines) + '\n\n'
-
 def _trim_function_body(generated_code: str) -> str:
   """Extracts the body of the generated function, trimming anything after it."""
   if not generated_code:
@@ -96,29 +75,47 @@ def _trim_function_body(generated_code: str) -> str:
   body_lines = code.splitlines()[1:visitor.function_end_line]
   return '\n'.join(body_lines) + '\n\n'
 
+# def _trim_function_body(generated_code: str) -> str:
+#   """Extracts the body of the generated function, trimming anything after it."""
+#   if not generated_code:
+#     return ''
+#   code = f'def fake_function_header():\n{generated_code}'
+#   tree = None
+#   # We keep trying and deleting code from the end until the parser succeeds.
+#   while tree is None:
+#     try:
+#       tree = ast.parse(code)
+#     except SyntaxError as e:
+#       code = '\n'.join(code.splitlines()[:e.lineno - 1])
+#   if not code:
+#     # Nothing could be saved from `generated_code`
+#     return ''
+
+#   visitor = _FunctionLineVisitor('fake_function_header')
+#   visitor.visit(tree)
+#   body_lines = code.splitlines()[1:visitor.function_end_line]
+#   return '\n'.join(body_lines) + '\n\n'
 
 def _sample_to_program(
         generated_code: str,
         version_generated: int | None,
         template: code_manipulation.Program,
         function_to_evolve: str,
-    ) -> tuple[code_manipulation.Function, str]:
-    """Returns the compiled generated function and the full runnable program."""
-    # print('generated_code',generated_code)
+) -> tuple[code_manipulation.Function, str]:
+    """Returns the compiled generated function and the full runnable program.
+    RZ: This function removes the code after the generated function body.
+    """
     body = _trim_function_body(generated_code)
-    # print('generated_code',generated_code)
-    # print('body',body)
-    # assert 0 
     if version_generated is not None:
         body = code_manipulation.rename_function_calls(
-            body,
-            f'{function_to_evolve}_v{version_generated}',
-            function_to_evolve)
+            code=body,
+            source_name=f'{function_to_evolve}_v{version_generated}',
+            target_name=function_to_evolve
+        )
 
-    #   print('body',body) 
     program = copy.deepcopy(template)
     evolved_function = program.get_function(function_to_evolve)
-    evolved_function.body = body 
+    evolved_function.body = body
     return evolved_function, str(program)
 
 
@@ -280,7 +277,8 @@ class Evaluator:
         new_function, program = _sample_to_program(
             sample, version_generated, self._template, self._function_to_evolve)
         
-
+        # print('new_function',new_function)
+        # print('program1',program)
         scores_per_test = {}
         evaluate_time = time.time()  # Start timing
         print(50*'-')
@@ -307,7 +305,6 @@ class Evaluator:
                 scores_per_test[tuple(current_input)] = test_output
         
         evaluate_time = time.time() - evaluate_time  # Calculate duration
-        
         if scores_per_test:
             self._database.register_program(
                 new_function,

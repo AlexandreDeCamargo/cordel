@@ -12,6 +12,8 @@ import evaluator
 import time
 import numpy as np
 
+import profil
+
 def _extract_function_names(specification: str) -> tuple[str, str]:
   """Returns the name of the function to evolve and of the function to run."""
   run_functions = list(
@@ -59,8 +61,8 @@ def run_lennard_jones():
 
 
 def main(specification: str, inputs: Sequence[Any], config: config_lib.Config, 
-         max_sample_nums: int = 2, 
-         timeout: int = 120):
+         max_sample_nums: int = 10, 
+         timeout: int = 120,log_dir='/Users/alexandre/Projects/funsearch_llm/logs',**kwargs):
   """Launches a FunSearch experiment."""
   function_to_evolve, function_to_run = _extract_function_names(specification)
   # print(function_to_evolve)
@@ -70,6 +72,11 @@ def main(specification: str, inputs: Sequence[Any], config: config_lib.Config,
   template = code_manipulation.text_to_program(specification)
   database = programs_database.ProgramsDatabase(
       config.programs_database, template, function_to_evolve)
+  
+  profiler = profil.Profiler(log_dir)
+  
+  # print(log_dir)
+  # assert 0 
   time_ = 30
   evaluators = []
   for _ in range(config.num_evaluators):
@@ -93,7 +100,7 @@ def main(specification: str, inputs: Sequence[Any], config: config_lib.Config,
 
   for s in samplers:
       # print(s)
-      s.sample()
+      s.sample(profiler=profiler)
       database.print_all_scored_functions()
       
 if __name__ == "__main__":

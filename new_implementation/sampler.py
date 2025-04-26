@@ -171,16 +171,19 @@ class LocalLLM(sampler.LLM):
         self._trim = trim
         self._batch_inference = batch_inference  # Ollama doesn't support batch inference natively
         self.additional_prompt = (
-            'Only output the Python code, no descriptions.'
+            "Only output the Python code, no descriptions."
+            
         )
 
     def draw_samples(self, prompt: str) -> Collection[str]:
         """Generate samples using Ollama."""
         all_samples = []
+        print('prompt',prompt)
         enhanced_prompt = f"{prompt}{self.additional_prompt}\n\n"
+        # print()
         for _ in range(self._samples_per_prompt):
             try:
-                response = self._do_request(enhanced_prompt)
+                response = self._do_request(prompt)
                 if self._trim:
                     response = _trim_preface_of_body(response)
                 all_samples.append(response)
@@ -292,33 +295,51 @@ class LLM(sampler.LLM):
 
 
 class Sampler:
-  """Node that samples program continuations and sends them for analysis."""
+    """Node that samples program continuations and sends them for analysis."""
+    _global_samples_nums: int = 1
 
-  def __init__(
-      self,
-      database: programs_database.ProgramsDatabase,
-      evaluators: Sequence[evaluator.Evaluator],
-      samples_per_prompt: int,
-      model_name: str = "gpt2",
-  ) -> None:
-    self._database = database
-    self._evaluators = evaluators
-    self._llm = LocalLLM(samples_per_prompt)
-    # self._llm = LLM(samples_per_prompt,model_name)
+    def __init__(
+        self,
+        database: programs_database.ProgramsDatabase,
+        evaluators: Sequence[evaluator.Evaluator],
+        samples_per_prompt: int,
+        max_sample_nums: int | None = None,
+        model_name: str = "gpt2",
+    ) -> None:
+        self._database = database
+        self._evaluators = evaluators
+        self._llm = LocalLLM(samples_per_prompt)
+        self._max_sample_nums = max_sample_nums
+        # self._llm = LLM(samples_per_prompt,model_name)
 
-  def sample(self):
-    """Continuously gets prompts, samples programs, sends them for analysis."""
-    while True:
-      prompt = self._database.get_prompt()
-      samples = self._llm.draw_samples(prompt.code)
-    #   print('prompt',prompt)
-    #   print('samples',samples)
-    #   assert 0 
-      # This loop can be executed in parallel on remote evaluator machines.
-      for sample in samples:
-        # print(sample)
-        # assert 0 
-        chosen_evaluator = np.random.choice(self._evaluators) 
-        chosen_evaluator.analyse(
-            sample, prompt.island_id, prompt.version_generated)    
+    def sample(self,**kwargs):
+        """Continuously gets prompts, samples programs, sends them for analysis."""
+        while True:
+            # print('max_sample',self._max_sample_nums)
+            if self._max_sample_nums and self.__class__._global_samples_nums >= self._max_sample_nums:
+                        break
+            try:
+                prompt = self._database.get_prompt()
+                samples = self._llm.draw_samples(prompt.code)
+                #   print('prompt',prompt)
+                #   print('samples',samples)
+                #   assert 0 
+                # This loop can be executed in parallel on remote evaluator machines.
+                for sample in samples:
+                    self._global_sample_nums_plus_one()
+                    # print(sample)
+                    # assert 0 
+                    chosen_evaluator = np.random.choice(self._evaluators) 
+                    chosen_evaluator.analyse(
+                        sample, prompt.island_id, prompt.version_generated, **kwargs)
+            except:
+                continue    
     
+    def _get_global_sample_nums(self) -> int:
+        return self.__class__._global_samples_nums
+
+    def set_global_sample_nums(self, num):
+        self.__class__._global_samples_nums = num
+
+    def _global_sample_nums_plus_one(self):
+        self.__class__._global_samples_nums += 1

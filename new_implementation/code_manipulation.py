@@ -39,19 +39,35 @@ class Function:
   body: str
   return_type: str | None = None
   docstring: str | None = None
+  score: int | None = None  # RZ: add this to record the score of the function.
+  global_sample_nums: int | None = None  # RZ: record the order of the current program in the sequence of samples taken.
+  sample_time: float | None = None  # RZ: add this
+  evaluate_time: float | None = None  # RZ: add this
+
+  # def __str__(self) -> str:
+  #   return_type = f' -> {self.return_type}' if self.return_type else ''
+
+  #   function = f'def {self.name}({self.args}){return_type}:\n'
+  #   if self.docstring:
+  #     # self.docstring is already indented on every line except the first one.
+  #     # Here, we assume the indentation is always two spaces.
+  #     new_line = '\n' if self.body else ''
+  #     function += f'  """{self.docstring}"""{new_line}'
+  #   # self.body is already indented.
+  #   function += self.body + '\n\n'
+  #   # print('function',function)
+  #   return function
 
   def __str__(self) -> str:
     return_type = f' -> {self.return_type}' if self.return_type else ''
-
     function = f'def {self.name}({self.args}){return_type}:\n'
+    
     if self.docstring:
-      # self.docstring is already indented on every line except the first one.
-      # Here, we assume the indentation is always two spaces.
-      new_line = '\n' if self.body else ''
-      function += f'  """{self.docstring}"""{new_line}'
-    # self.body is already indented.
+        # Clean up docstring - remove any existing triple quotes and whitespace
+        doc = self.docstring.replace('"""', '').strip()
+        function += f'  """{doc}"""\n'
+    
     function += self.body + '\n\n'
-    # print('function',function)
     return function
 
   def __setattr__(self, name: str, value: str) -> None:
@@ -78,6 +94,7 @@ class Program:
     def __str__(self) -> str:
         program = f'{self.preface}\n' if self.preface else ''
         program += '\n'.join([str(f) for f in self.functions])
+        # print('prog',program)
         return program
 
     def find_function_index(self, function_name: str) -> int:
