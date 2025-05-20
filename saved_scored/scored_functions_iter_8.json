@@ -1,0 +1,62 @@
+[
+    {
+        "score": -6.123766823762812,
+        "function": "def potential(r: np.array) -> float:\n    return 1 / (r ** 2)\n\n"
+    },
+    {
+        "score": -6.12377070516651,
+        "function": "def potential(r: np.array) -> float:\n    \"\"\"Even more improved version of`potential_v0`.\"\"\"\n    return 1 / (r ** 2 + 1e-5)\n\n"
+    },
+    {
+        "score": -5.827272613731292,
+        "function": "def potential(r: np.array) -> float:\n    return 1 / (r ** 2) + 1 / (r ** 3)\n\n"
+    },
+    {
+        "score": -5.974050389181172,
+        "function": "def potential(r: np.array) -> float:\n    return -np.log(r)/r**2 + 1/(r**3) + 0.5*np.cos(2*np.pi*r)\n\n"
+    },
+    {
+        "score": -5.904309297681746,
+        "function": "def potential(r: np.array) -> float:\n    return -np.log(r)/r**2 + 1/(r**3) + 0.5*np.cos(2*np.pi*r) + np.sin(np.pi*r)\n\n"
+    },
+    {
+        "score": -5.827272613731292,
+        "function": "def potential(r: np.array) -> float:\n    return 1 / (r ** 2) + 1 / (r ** 3)\n\n"
+    },
+    {
+        "score": -5.827272613731292,
+        "function": "def potential(r: np.array) -> float:\n    return 1 / (r ** 2) + 1 / (r ** 3)\n\n"
+    },
+    {
+        "score": -5.810234098005618,
+        "function": "def potential(r: np.array) -> float:\n    return -np.log(r)/r**3 + 1/(r**5)\n\n"
+    },
+    {
+        "score": -5.810234098005618,
+        "function": "def potential(r: np.array) -> float:\n    return -np.log(r)/r**3 + 1/(r**5)\n\n"
+    },
+    {
+        "score": -5.827272613731292,
+        "function": "def potential(r: np.array) -> float:\n    return 1 / (r ** 2) + 1 / (r ** 3)\n\n"
+    },
+    {
+        "score": -5.827272613731292,
+        "function": "def potential(r: np.array) -> float:\n    return 1 / (r ** 2) + 1 / (r ** 3)\n\n"
+    },
+    {
+        "score": -6.203011813714529,
+        "function": "def potential(r: np.array) -> float:\n    return -1 / (r ** 3) + 1 / (r ** 5)\n\n"
+    },
+    {
+        "score": -5.827272613731292,
+        "function": "def potential(r: np.array) -> float:\n    return 1 / (r ** 2) + 1 / (r ** 3)\n\n"
+    },
+    {
+        "score": -5.996904445732894,
+        "function": "def potential(r: np.array) -> float:\n    return -np.log(r)/r**2 + 1/(r**3)\n\n"
+    },
+    {
+        "score": -5.810234098005618,
+        "function": "def potential(r: np.array) -> float:\n    return -np.log(r)/r**3 + 1/(r**5)\n\n"
+    }
+]
