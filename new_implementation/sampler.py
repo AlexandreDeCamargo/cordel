@@ -167,25 +167,33 @@ class LocalLLM(sampler.LLM):
     def __init__(self, samples_per_prompt: int, batch_inference: bool = False, trim=True) -> None:
         super().__init__(samples_per_prompt)
         self._ollama_url = "http://localhost:11434/api/generate"  # Ollama's default endpoint
-        self._model = "mistral"  # Use "codellama" for better code generation
+        self._model = "codellama"  # Use "codellama" for better code generation
         self._trim = trim
         self._batch_inference = batch_inference  # Ollama doesn't support batch inference natively
-        self.additional_prompt = (
-            "Only output the Python code, no descriptions."
-            
+        self.additional_prompt = ('Complete a different Pyhton function.'
+                                  'Only output the Python code, no descriptions.'
+                                  'Be creative, test for example 1/r functions.'
+                    
+                             
         )
+        
 
     def draw_samples(self, prompt: str) -> Collection[str]:
         """Generate samples using Ollama."""
         all_samples = []
-        print('prompt',prompt)
-        enhanced_prompt = f"{prompt}{self.additional_prompt}\n\n"
+        # print('a')
+        # print('prompt',prompt)
+        enhanced_prompt = f"{prompt}\n{self.additional_prompt}"
+        # enhanced_prompt = '\n'.join([prompt, self._additional_prompt])
+        # print('enhanced_prompt',enhanced_prompt)
+        # assert 0 
         # print()
         for _ in range(self._samples_per_prompt):
             try:
-                response = self._do_request(prompt)
+                response = self._do_request(enhanced_prompt)
                 if self._trim:
                     response = _trim_preface_of_body(response)
+                    # print('response',response)
                 all_samples.append(response)
             except Exception as e:
                 print(f"Ollama error: {e}")
@@ -202,14 +210,15 @@ class LocalLLM(sampler.LLM):
             "stream": False,
             "options": {
                 "temperature": 0.7,  # Control creativity
-                "max_tokens": 500,    # Limit response length
+                "max_tokens": 150,    # Limit response length
             }
         }
+       
         response = requests.post(
             self._ollama_url,
             headers={"Content-Type": "application/json"},
             data=json.dumps(data),
-            timeout=60  # Give it time to generate
+            timeout=60 # Give it time to generate
         )
         response.raise_for_status()
         return response.json()["response"]
@@ -248,7 +257,7 @@ class LLM(sampler.LLM):
         full_prompt = f"{self._additional_prompt}\n{prompt}"
         
         # Tokenize the input
-        inputs = self.tokenizer(full_prompt, return_tensors="pt", truncation=True).to(self._device)
+        inputs = self.tokenizer(prompt, return_tensors="pt", truncation=True).to(self._device)
         
         # Generate samples
         with torch.no_grad():
@@ -282,14 +291,14 @@ class LLM(sampler.LLM):
                     samples.append(self.tokenizer.decode(output[0], skip_special_tokens=True))
         
         # Remove the original prompt from each sample
-        samples = [sample[len(full_prompt):] for sample in samples]
+        samples = [sample[len(prompt):] for sample in samples]
         
         # Trim samples if needed
         if self._trim:
             samples = [_trim_preface_of_body(sample) for sample in samples]
         
-        print('samples',samples)
-        assert 0 
+        # print('samples',samples)
+        # assert 0 
         return samples
 
 

@@ -151,6 +151,7 @@ class ProgramsDatabase:
       scores_per_test: ScoresPerTest,
       **kwargs, 
   ) -> None:
+    print('register')
     """Registers `program` in the database."""
     # In an asynchronous implementation we should consider the possibility of
     # registering a program on an island that had been reset after the prompt
@@ -164,12 +165,18 @@ class ProgramsDatabase:
       self._register_program_in_island(program, island_id, scores_per_test,**kwargs )
 
     # Check whether it is time to reset an island.
+    print('time', time.time())
+    print('time_last_reset', self._last_reset_time)
+    print('config_ time', self._config.reset_period)
+    print('dif_time',time.time() - self._last_reset_time)
     if (time.time() - self._last_reset_time > self._config.reset_period):
+      print('aa')
       self._last_reset_time = time.time()
       self.reset_islands()
 
   def reset_islands(self) -> None:
     """Resets the weaker half of islands."""
+    print('reset')
     # We sort best scores after adding minor noise to break ties.
     indices_sorted_by_score: np.ndarray = np.argsort(
         self._best_score_per_island +
@@ -190,18 +197,47 @@ class ProgramsDatabase:
       founder_scores = self._best_scores_per_test_per_island[founder_island_id]
       self._register_program_in_island(founder, island_id, founder_scores)
   
-  def print_all_scored_functions(self):
-    """Prints all functions that received scores."""
+  # def print_all_scored_functions(self):
+  #   """Prints all functions that received scores."""
+  #   print("\n" + "="*60)
+  #   print("SCORED FUNCTIONS:")
+
+  #   for island in self._islands:
+  #       for sig, cluster in island._clusters.items():
+  #           print(f"\nScore: {cluster.score}")
+  #           print(str(cluster.sample_program()))
+  #           print("-"*40)
+    
+  #   print("="*60)
+
+  def print_all_scored_functions(self, json_file=None):
+    """Prints all scored functions and optionally saves to JSON."""
     print("\n" + "="*60)
     print("SCORED FUNCTIONS:")
-
+    
+    if json_file:
+        scored_data = []
+    
     for island in self._islands:
         for sig, cluster in island._clusters.items():
+            func_str = str(cluster.sample_program())
             print(f"\nScore: {cluster.score}")
-            print(str(cluster.sample_program()))
+            print(func_str)
             print("-"*40)
+            
+            if json_file:
+                scored_data.append({
+                    "score": cluster.score,
+                    "function": func_str
+                })
     
     print("="*60)
+    
+    if json_file:
+        import json
+        with open(json_file, 'w') as f:
+            json.dump(scored_data, f, indent=4)
+        print(f"\nSaved {len(scored_data)} functions to {json_file}")
   
   def print_top_functions(self, n: int = 3):
     """Prints the top N scoring functions across all islands."""
@@ -303,6 +339,7 @@ class Island:
     sorted_implementations = [implementations[i] for i in indices]
     version_generated = len(sorted_implementations) + 1
     # print('sorted_implementations',sorted_implementations)
+    # print(self._generate_prompt(sorted_implementations))
     return self._generate_prompt(sorted_implementations), version_generated
     
   
@@ -331,8 +368,11 @@ class Island:
       
       # Update the docstring for all subsequent functions after `_v0`.
       if i >= 1:
-        implementation.docstring = (
-            f'Improved version of `{self._function_to_evolve}_v{i - 1}`.')
+        # implementation.docstring = (
+        #     f'    """Improved version of `{self._function_to_evolve}_v{i - 1}`."""')
+        implementation.docstring = (f'Improved version of `{self._function_to_evolve}_v{i - 1}`.')
+        # implementation.docstring =()
+        
       # If the function is recursive, replace calls to itself with its new name.
       implementation = code_manipulation.rename_function_calls(
           str(implementation), self._function_to_evolve, new_function_name)
@@ -346,8 +386,8 @@ class Island:
         implementations[-1],
         name=new_function_name,
         body='',
-        docstring=('Improved version of '
-                   f'`{self._function_to_evolve}_v{next_version - 1}`.'),
+        docstring=('Improved version of'
+           f'`{self._function_to_evolve}_v{next_version - 1}`.'),
     )
     versioned_functions.append(header)
     

@@ -64,9 +64,13 @@ class Function:
     
     if self.docstring:
         # Clean up docstring - remove any existing triple quotes and whitespace
-        doc = self.docstring.replace('"""', '').strip()
-        function += f'  """{doc}"""\n'
-    
+        # doc = self.docstring.replace('"""', '').strip()
+        # function += f'  """{doc}"""\n'
+        new_line = '\n' if self.body else ''
+        function += f'    """{self.docstring}"""{new_line}'  # two spaces indentation
+        # function += f'    """{self.docstring}"""{new_line}'
+        # function += f'    """{self.docstring}"""{new_line}' #Use this otherwise we can get warnings
+        
     function += self.body + '\n\n'
     return function
 
@@ -170,13 +174,16 @@ class ProgramVisitor(ast.NodeVisitor):
                     body_start_line = node.body[1].lineno - 1
                 else:
                     body_start_line = function_end_line
-
+            body_lines = self._codelines[body_start_line:function_end_line] # New line
+            body = '\n'.join('    ' + line.lstrip() for line in body_lines if line.strip()) # New line 
+            # These two new lines fixed the warning problems using 4 identation. 
+            
             self._functions.append(Function(
                 name=node.name,
                 args=ast.unparse(node.args),  # RZ: ast.unparse() failed in Python3.8. Let us try Python3.9
                 return_type=ast.unparse(node.returns) if node.returns else None,
                 docstring=docstring,
-                body='\n'.join(self._codelines[body_start_line:function_end_line]),
+                body=body,
             ))
         self.generic_visit(node)
 
@@ -245,10 +252,33 @@ def text_to_program(text: str) -> Program:
     tree = ast.parse(text)
     visitor = ProgramVisitor(text)
     visitor.visit(tree)
+    # print('text_1',text)
     return visitor.return_program()
   except Exception as e:
+    # print('text_2',text)
     logging.warning('Failed parsing %s', text)
-    raise e
+    # assert 0 
+    # raise e
+# def text_to_program(text: str) -> Program:
+#     """Returns Program object by parsing input text using Python AST."""
+#     try:
+#         # Normalize indentation
+#         lines = text.splitlines()
+#         if len(lines) > 1:
+#             # Find minimum indentation of non-empty lines
+#             min_indent = min(len(line) - len(line.lstrip()) 
+#                           for line in lines if line.strip())
+#             # Remove common indentation
+#             text = '\n'.join(line[min_indent:] for line in lines)
+        
+#         tree = ast.parse(text)
+#         visitor = ProgramVisitor(text)
+#         visitor.visit(tree)
+#         return visitor.return_program()
+#     except Exception as e:
+#         print('Failed text:', repr(text))  # Better debugging output
+#         logging.warning('Failed parsing %s', text)
+#         raise e
 
 
 def text_to_function(text: str) -> Function:

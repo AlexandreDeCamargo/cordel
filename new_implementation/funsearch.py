@@ -14,6 +14,13 @@ import numpy as np
 
 import profil
 
+import os 
+
+output_dir = "/Users/alexandre/Projects/funsearch_llm/saved_scored"
+
+# Create directory if it doesn't exist
+os.makedirs(output_dir, exist_ok=True)
+
 def _extract_function_names(specification: str) -> tuple[str, str]:
   """Returns the name of the function to evolve and of the function to run."""
   run_functions = list(
@@ -36,7 +43,7 @@ def run_lennard_jones():
     # assert 0 
     # Define test inputs
     inputs = [
-        np.linspace(-1, 1, 50),  # Dense sampling near minimum
+        np.linspace(.8, 4, 50),  # Dense sampling near minimum
         # np.linspace(1.2, 2.5, 50),   # Attractive tail region
         # np.linspace(0.7, 0.85, 20)   # Strong repulsive region
     ]
@@ -61,7 +68,7 @@ def run_lennard_jones():
 
 
 def main(specification: str, inputs: Sequence[Any], config: config_lib.Config, 
-         max_sample_nums: int = 10, 
+         max_sample_nums: int = 50, 
          timeout: int = 120,log_dir='/Users/alexandre/Projects/funsearch_llm/logs',**kwargs):
   """Launches a FunSearch experiment."""
   function_to_evolve, function_to_run = _extract_function_names(specification)
@@ -97,11 +104,20 @@ def main(specification: str, inputs: Sequence[Any], config: config_lib.Config,
 
   samplers = [sampler.Sampler(database, evaluators, config.samples_per_prompt,max_sample_nums)
               for _ in range(config.num_samplers)]
+  for i, s in enumerate(samplers):
+        s.sample(profiler=profiler)
+        
+        # Print to console (original behavior)
+        database.print_all_scored_functions()
+        
+        # Save to JSON file with iteration number
+        json_path = os.path.join(output_dir, f"scored_functions_iter_{i}.json")
+        database.print_all_scored_functions(json_file=json_path)
 
-  for s in samplers:
-      # print(s)
-      s.sample(profiler=profiler)
-      database.print_all_scored_functions()
+#   for s in samplers:
+#       # print(s)
+#       s.sample(profiler=profiler)
+#       database.print_all_scored_functions()
       
 if __name__ == "__main__":
     run_lennard_jones()

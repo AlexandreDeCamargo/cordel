@@ -30,9 +30,9 @@ class ProgramsDatabaseConfig:
     cluster_sampling_temperature_period: Period of linear decay of the cluster
         sampling temperature.
   """
-  functions_per_prompt: int = 1
-  num_islands: int = 2
-  reset_period: int = 60 
+  functions_per_prompt: int = 5
+  num_islands: int = 10
+  reset_period: int = 150
   cluster_sampling_temperature_init: float = 0.1
   cluster_sampling_temperature_period: int = 300
 
@@ -54,6 +54,6 @@ class Config:
   """
   programs_database: ProgramsDatabaseConfig = dataclasses.field(
       default_factory=ProgramsDatabaseConfig)
-  num_samplers: int = 1
-  num_evaluators: int = 1
+  num_samplers: int = 10
+  num_evaluators: int = 10
   samples_per_prompt: int = 1

@@ -190,9 +190,8 @@ class PhysicsSandbox(Sandbox):
                 print(f"🔥 Sandbox run error: {str(e)}")
             return None, False
 
-    def _compile_and_run_function(self, program, function_to_run, 
-                                function_to_evolve, distances, 
-                                numba_accelerate, result_queue):
+    def _compile_and_run_function(self, program, function_to_run, function_to_evolve, 
+                            distances, numba_accelerate, result_queue):
         try:
             # Prepare namespace with required imports
             all_globals_namespace = {
@@ -209,13 +208,16 @@ class PhysicsSandbox(Sandbox):
             
             # Handle both parameter styles
             try:
-                # Try single-argument call first
-                results = run_func(evolve_func, distances)
+                # Case 1: evaluate(potential_func, distances, epsilon, sigma)
+                epsilon = 1.0  # Default value (can be overridden by inputs)
+                sigma = 1.0    # Default value
+                if isinstance(distances, tuple) and len(distances) == 3:
+                    # If inputs are packed as (distances, epsilon, sigma)
+                    distances, epsilon, sigma = distances
+                results = run_func(evolve_func, distances, epsilon, sigma)
             except TypeError:
-                # Fall back to three-argument call if needed
-                epsilon = 1.0
-                sigma = 1.0
-                results = run_func(lambda r: evolve_func(r, epsilon, sigma), distances)
+                # Fallback: evaluate(potential_func, distances)
+                results = run_func(evolve_func, distances)
             
             # Validate output type
             if not isinstance(results, (int, float)):
@@ -231,7 +233,7 @@ class PhysicsSandbox(Sandbox):
                 import traceback
                 print(f"💥 Execution failed:\n{traceback.format_exc()}")
             result_queue.put((None, False))
-
+            
 def _calls_ancestor(program: str, function_to_evolve: str) -> bool:
   """Returns whether the generated function is calling an earlier version."""
   for name in code_manipulation.get_functions_called(program):
@@ -278,11 +280,13 @@ class Evaluator:
             sample, version_generated, self._template, self._function_to_evolve)
         
         # print('new_function',new_function)
-        # print('program1',program)
+        # print('program',program)
+        # assert 0 
         scores_per_test = {}
         evaluate_time = time.time()  # Start timing
         print(50*'-')
         for current_input in self._inputs:
+            # print('current_input',current_input)
             test_output, runs_ok = self._sandbox.run(
                 program=program,
                 function_to_run=self._function_to_run,
@@ -291,7 +295,7 @@ class Evaluator:
                 timeout_seconds=self._timeout_seconds,
                 **kwargs
             )
-            print('test_output',test_output) 
+            # print('test_output',test_output) 
             print('program',program)
             print(runs_ok)
             # assert 0 
