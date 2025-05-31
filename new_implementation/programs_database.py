@@ -29,6 +29,8 @@ import config as config_lib
 
 import profil
 
+import json
+
 Signature = tuple[float, ...]
 ScoresPerTest = Mapping[Any, float]
 
@@ -122,16 +124,20 @@ class ProgramsDatabase:
       program: code_manipulation.Function,
       island_id: int,
       scores_per_test: ScoresPerTest,
+      params_per_test, 
       **kwargs 
   ) -> None:
     """Registers `program` in the specified island."""
-    self._islands[island_id].register_program(program, scores_per_test)
+    self._islands[island_id].register_program(program, scores_per_test, params_per_test)
     score = _reduce_score(scores_per_test)
+    params = np.array(params_per_test)
+    # print(params)
     if score > self._best_score_per_island[island_id]:
       self._best_program_per_island[island_id] = program
       self._best_scores_per_test_per_island[island_id] = scores_per_test
       self._best_score_per_island[island_id] = score
-      logging.info('Best score of island %d increased to %s', island_id, score)
+      logging.info('Best score of island %d increased to %s with params %s', 
+             island_id, score, str(params))
     
     profiler: profil.Profiler = kwargs.get('profiler', None)
     if profiler:
@@ -149,9 +155,11 @@ class ProgramsDatabase:
       program: code_manipulation.Function,
       island_id: int | None,
       scores_per_test: ScoresPerTest,
+      params_per_test, 
       **kwargs, 
   ) -> None:
     print('register')
+    # print(params_per_test)
     """Registers `program` in the database."""
     # In an asynchronous implementation we should consider the possibility of
     # registering a program on an island that had been reset after the prompt
@@ -160,23 +168,23 @@ class ProgramsDatabase:
     if island_id is None:
       # This is a program added at the beginning, so adding it to all islands.
       for island_id in range(len(self._islands)):
-        self._register_program_in_island(program, island_id, scores_per_test,**kwargs )
+        self._register_program_in_island(program, island_id, scores_per_test,params_per_test,**kwargs )
     else:
-      self._register_program_in_island(program, island_id, scores_per_test,**kwargs )
+        self._register_program_in_island(program, island_id, scores_per_test,params_per_test,**kwargs )
 
     # Check whether it is time to reset an island.
-    print('time', time.time())
-    print('time_last_reset', self._last_reset_time)
-    print('config_ time', self._config.reset_period)
-    print('dif_time',time.time() - self._last_reset_time)
+    # print('time', time.time())
+    # print('time_last_reset', self._last_reset_time)
+    # print('config_ time', self._config.reset_period)
+    # print('dif_time',time.time() - self._last_reset_time)
     if (time.time() - self._last_reset_time > self._config.reset_period):
-      print('aa')
+      # print('aa')
       self._last_reset_time = time.time()
       self.reset_islands()
 
   def reset_islands(self) -> None:
     """Resets the weaker half of islands."""
-    print('reset')
+    # print('reset')
     # We sort best scores after adding minor noise to break ties.
     indices_sorted_by_score: np.ndarray = np.argsort(
         self._best_score_per_island +
@@ -210,57 +218,129 @@ class ProgramsDatabase:
     
   #   print("="*60)
 
+  # def print_all_scored_functions(self, json_file=None):
+  #   """Prints all scored functions and optionally saves to JSON."""
+  #   print("\n" + "="*60)
+  #   print("SCORED FUNCTIONS:")
+    
+  #   if json_file:
+  #       scored_data = []
+    
+  #   for island in self._islands:
+  #       for sig, cluster in island._clusters.items():
+  #           func_str = str(cluster.sample_program())
+  #           print(f"\nScore: {cluster.score}")
+  #           print(func_str)
+  #           print("-"*40)
+            
+  #           if json_file:
+  #               scored_data.append({
+  #                   "score": cluster.score,
+  #                   "function": func_str
+  #               })
+    
+  #   print("="*60)
+    
+  #   if json_file:
+  #       import json
+  #       with open(json_file, 'w') as f:
+  #           json.dump(scored_data, f, indent=4)
+  #       print(f"\nSaved {len(scored_data)} functions to {json_file}")
+
   def print_all_scored_functions(self, json_file=None):
-    """Prints all scored functions and optionally saves to JSON."""
+    """Prints all scored functions organized by island, with optional JSON output.
+    
+    Args:
+        json_file: If provided, saves all scored functions to this JSON file.
+                  The output includes island IDs, function scores, and code.
+    """
     print("\n" + "="*60)
-    print("SCORED FUNCTIONS:")
+    print("SCORED FUNCTIONS BY ISLAND:")
     
     if json_file:
-        scored_data = []
+        scored_data = {
+            "islands": [],
+            "timestamp": time.strftime("%Y-%m-%d %H:%M:%S"),
+            "total_functions": sum(len(island._clusters) for island in self._islands)
+        }
     
-    for island in self._islands:
-        for sig, cluster in island._clusters.items():
-            func_str = str(cluster.sample_program())
-            print(f"\nScore: {cluster.score}")
+    for island_id, island in enumerate(self._islands):
+        print(f"\nISLAND {island_id} ({len(island._clusters)} functions):")
+        
+        island_data = {
+            "island_id": island_id,
+            "num_functions": len(island._clusters),
+            "best_score": max(cluster.score for cluster in island._clusters.values()) 
+                          if island._clusters else None,
+            "functions": []
+        }
+        
+        # Sort clusters by score (descending)
+        sorted_clusters = sorted(
+            island._clusters.items(),
+            key=lambda x: x[1].score,
+            reverse=True
+        )
+        
+        for sig, cluster in sorted_clusters:
+            program = cluster.sample_program()
+            func_str = str(program)
+            
+            # Print to console
+            print(f"\nScore: {cluster.score:.4f}")
+            print(f"Params: {cluster.params}")
+            print(f"Program length: {len(func_str)} chars")
             print(func_str)
             print("-"*40)
             
+            # Prepare for JSON output
             if json_file:
-                scored_data.append({
-                    "score": cluster.score,
-                    "function": func_str
+                island_data["functions"].append({
+                    "score": float(cluster.score),
+                    "params": cluster.params,
+                    "code": func_str,
+                    "program_length": len(func_str),
+                    "num_variants": len(cluster._programs)
                 })
+        
+        if json_file:
+            scored_data["islands"].append(island_data)
     
     print("="*60)
+    print(f"TOTAL FUNCTIONS: {sum(len(island._clusters) for island in self._islands)}")
     
+    # Save to JSON if requested
     if json_file:
-        import json
-        with open(json_file, 'w') as f:
-            json.dump(scored_data, f, indent=4)
-        print(f"\nSaved {len(scored_data)} functions to {json_file}")
+        try:
+            with open(json_file, 'w') as f:
+                json.dump(scored_data, f, indent=2)
+            print(f"\nSaved {sum(len(island._clusters) for island in self._islands)} "
+                  f"functions to {json_file}")
+        except Exception as e:
+            print(f"\nFailed to save JSON: {str(e)}")
   
-  def print_top_functions(self, n: int = 3):
-    """Prints the top N scoring functions across all islands."""
-    all_functions = []
+  # def print_top_functions(self, n: int = 3):
+  #   """Prints the top N scoring functions across all islands."""
+  #   all_functions = []
     
-    # Collect all functions from all islands
-    for island in self._islands:
-        if island._clusters:
-            for cluster in island._clusters.values():
-                all_functions.append((
-                    cluster.score,
-                    cluster.sample_program()
-                ))
+  #   # Collect all functions from all islands
+  #   for island in self._islands:
+  #       if island._clusters:
+  #           for cluster in island._clusters.values():
+  #               all_functions.append((
+  #                   cluster.score,
+  #                   cluster.sample_program()
+  #               ))
     
-    # Sort by score (descending) and take top N
-    top_functions = sorted(all_functions, key=lambda x: x[0], reverse=True)[:n]
+  #   # Sort by score (descending) and take top N
+  #   top_functions = sorted(all_functions, key=lambda x: x[0], reverse=True)[:n]
     
-    print("\n" + "="*60)
-    print(f"TOP {n} FUNCTIONS:")
-    for i, (score, func) in enumerate(top_functions, 1):
-        print(f"\n#{i} (Score: {score:.4f}):")
-        print(str(func))
-    print("="*60)
+  #   print("\n" + "="*60)
+  #   print(f"TOP {n} FUNCTIONS:")
+  #   for i, (score, func) in enumerate(top_functions, 1):
+  #       print(f"\n#{i} (Score: {score:.4f}):")
+  #       print(str(func))
+  #   print("="*60)
 
 class Island:
   """A sub-population of the programs database."""
@@ -287,13 +367,14 @@ class Island:
       self,
       program: code_manipulation.Function,
       scores_per_test: ScoresPerTest,
+      params_per_test
   ) -> None:
     """Stores a program on this island, in its appropriate cluster."""
     signature = _get_signature(scores_per_test)
-   
+    params = str(params_per_test)
     if signature not in self._clusters:
       score = _reduce_score(scores_per_test)
-      self._clusters[signature] = Cluster(score, program)
+      self._clusters[signature] = Cluster(score,params, program)
     else:
       self._clusters[signature].register_program(program)
     self._num_programs += 1
@@ -401,15 +482,20 @@ class Island:
 class Cluster:
   """A cluster of programs on the same island and with the same Signature."""
 
-  def __init__(self, score: float, implementation: code_manipulation.Function):
+  def __init__(self, score: float, params, implementation: code_manipulation.Function):
     self._score = score
     self._programs: list[code_manipulation.Function] = [implementation]
     self._lengths: list[int] = [len(str(implementation))]
+    self._params = params
 
   @property
   def score(self) -> float:
     """Reduced score of the signature that this cluster represents."""
     return self._score
+  
+  @property 
+  def params(self): 
+     return self._params
 
   def register_program(self, program: code_manipulation.Function) -> None:
     """Adds `program` to the cluster."""

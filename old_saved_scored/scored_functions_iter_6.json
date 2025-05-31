@@ -1,0 +1,894 @@
+{
+  "islands": [
+    {
+      "island_id": 0,
+      "num_functions": 16,
+      "best_score": -2.783542534623809,
+      "functions": [
+        {
+          "score": -2.783542534623809,
+          "params": "[-2.36098035  0.11595082]",
+          "code": "def potential(r: np.array, params: float) -> float:\n    \"\"\"Complex function with creative interaction term involving r.\"\"\"\n    a = params[0]\n    b = params[1]\n    return a*np.sin(b*r)**2 + np.exp(-r) + 0.5*a*np.cos(2*b*r) - 0.5*a*np.sin(4*b*r)\n\n",
+          "program_length": 245,
+          "num_variants": 46
+        },
+        {
+          "score": -2.8485048165329236,
+          "params": "[-1.03501642  0.07723344]",
+          "code": "def potential(r: np.array, params: float) -> float:\n    a = params[0]\n    b = params[1]\n    return a*np.sin(b*r)**2 + np.exp(-r) + 0.5*a*np.cos(2*b*r) - 0.5*a*np.sin(4*b*r) + 0.25*a*np.cos(8*b*r) - 0.125*a*np.sin(16*b*r)\n\n",
+          "program_length": 222,
+          "num_variants": 20
+        },
+        {
+          "score": -3.007002767040655,
+          "params": "[0. 0.]",
+          "code": "def potential(r: np.array, params: float) -> float:\n    a = params[0]\n    b = params[1]\n    return a*np.sin(b*r)**2 + np.exp(-r)\n\n",
+          "program_length": 130,
+          "num_variants": 33
+        },
+        {
+          "score": -3.1427209665270857,
+          "params": "[ 0.22429602 -0.18206976]",
+          "code": "def potential(r: np.array, params: float) -> float:\n    a = params[0]\n    b = params[1]\n    return a*np.sin(b*r)**2 + np.exp(-r) - 0.5*a*np.cos(2*b*r) + 0.5*a*np.sin(4*b*r) + 0.25*a*np.cos(8*b*r) - 0.125*a*np.sin(16*b*r)\n\n",
+          "program_length": 222,
+          "num_variants": 2
+        },
+        {
+          "score": -3.249456289673674,
+          "params": "[ 0.28791397 -0.18239167]",
+          "code": "def potential(r: np.array, params: float) -> float:\n    a = params[0]\n    b = params[1]\n    return a*np.sin(b*r)**2 + np.exp(-r) - 0.5*a*np.cos(2*b*r) + 0.5*a*np.sin(4*b*r)\n\n",
+          "program_length": 174,
+          "num_variants": 6
+        },
+        {
+          "score": -3.275139080982783,
+          "params": "[ 0.23915722 -0.09971495]",
+          "code": "def potential(r: np.array, params: float) -> float:\n    a = params[0]\n    b = params[1]\n    return a*np.sin(b*r)**2 + np.exp(-r) - 0.5*a*np.cos(2*b*r) + 0.5*a*np.sin(4*b*r) - 0.25*a*np.cos(8*b*r) + 0.125*a*np.sin(16*b*r)\n\n",
+          "program_length": 222,
+          "num_variants": 2
+        },
+        {
+          "score": -3.3796277802025694,
+          "params": "[ 0.66503115 -0.14498964]",
+          "code": "def potential(r: np.array, params: float) -> float:\n    a = params[0]\n    b = params[1]\n    return a*np.sin(b*r)**2 + np.exp(-r) - 0.5*a*np.cos(2*b*r)\n\n",
+          "program_length": 152,
+          "num_variants": 1
+        },
+        {
+          "score": -3.4368848994341366,
+          "params": "[ 0.27249103 -0.10356803]",
+          "code": "def potential(r: np.array, params: float) -> float:\n    a = params[0]\n    b = params[1]\n    return a*np.sin(b*r)**2 + np.exp(-r) - 0.5*a*np.cos(4*b*r) + 0.5*a*np.sin(8*b*r)\n\n",
+          "program_length": 174,
+          "num_variants": 1
+        },
+        {
+          "score": -3.466136733215384,
+          "params": "[ 1.03578628 -0.06382837]",
+          "code": "def potential(r: np.array, params: float) -> float:\n    a = params[0]\n    b = params[1]\n    return a*np.sin(b*r)**2 + np.exp(-r) - 0.5*a*np.cos(2*b*r) - 0.5*a*np.sin(4*b*r)\n\n",
+          "program_length": 174,
+          "num_variants": 1
+        },
+        {
+          "score": -3.495532559573463,
+          "params": "[ 0.2291504  -0.03137783]",
+          "code": "def potential(r: np.array, params: float) -> float:\n    \"\"\"Example 6: A creative arrangement of the variable r in the interaction term.\"\"\"\n    a = params[0]\n    b = params[1]\n    return a*np.sin(b*r**2) + np.exp(-r) - 0.5*a*np.cos(2*b*r**3) + 0.5*a*np.sin(4*b*r**4)\n\n",
+          "program_length": 267,
+          "num_variants": 1
+        },
+        {
+          "score": -4.051451225637349,
+          "params": "[-0.23518283  0.0444014 ]",
+          "code": "def potential(r: np.array, params: float) -> float:\n    a = params[0]\n    b = params[1]\n    return a*np.sin(b*r)**2 + np.exp(-r) + 0.5*a*np.cos(2*b*r) - 0.5*a*np.sin(4*b*r) + a*np.sin(r)**3\n\n",
+          "program_length": 191,
+          "num_variants": 1
+        },
+        {
+          "score": -4.2769937535778855,
+          "params": "[ 2.14652007e+02 -1.47345457e-02]",
+          "code": "def potential(r: np.array, params: float) -> float:\n    a = params[0]\n    b = params[1]\n    return (a*np.sin(b*r) + r**2) / (1 + np.exp(-r))\n\n",
+          "program_length": 142,
+          "num_variants": 15
+        },
+        {
+          "score": -5.239303827976104,
+          "params": "[-8.12580847e+00  1.39323624e-08]",
+          "code": "def potential(r: np.array, params: float) -> float:\n    a = params[0]\n    b = params[1]\n    return r**2 + a*np.cos(b*r)\n\n",
+          "program_length": 121,
+          "num_variants": 1
+        },
+        {
+          "score": -8.812984021281427,
+          "params": "[0. 0.]",
+          "code": "def potential(r: np.array, params: float) -> float:\n    a = params[0]\n    b = params[1]\n    return r**2 \n\n",
+          "program_length": 106,
+          "num_variants": 1
+        },
+        {
+          "score": -13.528352214006247,
+          "params": "[-8.49388217e+00  3.01169121e-08]",
+          "code": "def potential(r: np.array, params: float) -> float:\n    a = params[0]\n    b = params[1]\n    return (a*np.cos(b*r) + r**2)**2\n\n",
+          "program_length": 126,
+          "num_variants": 1
+        },
+        {
+          "score": -16.490231315774523,
+          "params": "[0. 0.]",
+          "code": "def potential(r: np.array, params: float) -> float:\n    a = params[0]\n    b = params[1]\n    return a*np.sin(b*r)**2 + 1/np.exp(-r)\n\n",
+          "program_length": 132,
+          "num_variants": 1
+        }
+      ]
+    },
+    {
+      "island_id": 1,
+      "num_functions": 16,
+      "best_score": -1.4398461734212513,
+      "functions": [
+        {
+          "score": -1.4398461734212513,
+          "params": "[-0.01462073 -0.05954677]",
+          "code": "def potential(r: np.array, params: float) -> float:\n    a = params[0]\n    b = params[1]\n    return (a**2 + b*np.sin(r)) / (a + r**2) - 0.5*b*np.cos(r) - np.exp(-r**2)\n\n",
+          "program_length": 168,
+          "num_variants": 26
+        },
+        {
+          "score": -1.5132083918753543,
+          "params": "[-0.02083629 -0.0845191 ]",
+          "code": "def potential(r: np.array, params: float) -> float:\n    a = params[0]\n    b = params[1]\n    return (a**2 + b*np.sin(r)) / (a + r**2) - 0.5*b*np.cos(r)\n\n",
+          "program_length": 152,
+          "num_variants": 10
+        },
+        {
+          "score": -1.5536836576710995,
+          "params": "[-0.23333122 -0.45782174]",
+          "code": "def potential(r: np.array, params: float) -> float:\n    a = params[0]\n    b = params[1]\n    return (a**2 + b*np.sin(r)) / (a + r**2)\n\n",
+          "program_length": 134,
+          "num_variants": 8
+        },
+        {
+          "score": -1.5862000054539527,
+          "params": "[30.00368961 -0.11569011]",
+          "code": "def potential(r: np.array, params: float) -> float:\n    a = params[0]\n    b = params[1]\n    return (r**2 + a*np.sin(b*r)) / (a + r**2)\n\n",
+          "program_length": 136,
+          "num_variants": 30
+        },
+        {
+          "score": -1.5881931482803056,
+          "params": "[-0.02708227 -0.109571  ]",
+          "code": "def potential(r: np.array, params: float) -> float:\n    a = params[0]\n    b = params[1]\n    return (a**2 + b*np.sin(r)) / (a + r**2) - 0.5*b*np.cos(r) + np.exp(-r**2)\n\n",
+          "program_length": 168,
+          "num_variants": 13
+        },
+        {
+          "score": -1.6088383491192837,
+          "params": "[0.82920226 4.2267411 ]",
+          "code": "def potential(r: np.array, params: float) -> float:\n    \"\"\"Improved version of `potential_v5`.\"\"\"\n    a = params[0]\n    b = params[1]\n    return (a**2 + b*np.sin(r)) / (a + r**2) - 0.5*b*np.cos(r) - np.exp(-r**2) - np.log(r**2)\n\n",
+          "program_length": 229,
+          "num_variants": 2
+        },
+        {
+          "score": -1.6938847191929416,
+          "params": "[0.44657865 2.18746523]",
+          "code": "def potential(r: np.array, params: float) -> float:\n    a = params[0]\n    b = params[1]\n    return (a**2 + b*np.sin(r)) / (a + r**2) - 0.5*b*np.cos(r) - np.exp(-r**2) - np.log(r)**2\n\n",
+          "program_length": 183,
+          "num_variants": 9
+        },
+        {
+          "score": -2.010051264300548,
+          "params": "[-0.90873259 -0.29877592]",
+          "code": "def potential(r: np.array, params: float) -> float:\n    a = params[0]\n    b = params[1]\n    return (a**2 + b*np.sin(r)) / (a + r**2) - 0.5*b*np.cos(r) - np.exp(-r**2) + np.sin(r**3)\n\n",
+          "program_length": 183,
+          "num_variants": 3
+        },
+        {
+          "score": -2.1318261644864602,
+          "params": "[ 2.69876897 -7.72560861]",
+          "code": "def potential(r: np.array, params: float) -> float:\n    a = params[0]\n    b = params[1]\n    return (a**2 + b*np.sin(r)) / (a + r**2) - 0.5*b*np.cos(r) + 0.3*r**2\n\n",
+          "program_length": 163,
+          "num_variants": 1
+        },
+        {
+          "score": -4.182286988636389,
+          "params": "[ 0.51042272 -1.07812543]",
+          "code": "def potential(r: np.array, params: float) -> float:\n    a = params[0]\n    b = params[1]\n    return (a*np.sin(b*r)) / (a + r**2)\n\n",
+          "program_length": 129,
+          "num_variants": 2
+        },
+        {
+          "score": -4.232351514386057,
+          "params": "[-0.06471491  0.83166674]",
+          "code": "def potential(r: np.array, params: float) -> float:\n    a = params[0]\n    b = params[1]\n    return (a**2 * r**3 + a*np.sin(b*r)) / (a + r**2)\n\n",
+          "program_length": 143,
+          "num_variants": 1
+        },
+        {
+          "score": -4.246167263539678,
+          "params": "[ 1.84670342e+02 -1.68392005e-02]",
+          "code": "def potential(r: np.array, params: float) -> float:\n    a = params[0]\n    b = params[1]\n    return (r**2 + a*np.sin(b*r))\n\n",
+          "program_length": 123,
+          "num_variants": 11
+        },
+        {
+          "score": -4.301790261422359,
+          "params": "[-5.58227222  1.14037751]",
+          "code": "def potential(r: np.array, params: float) -> float:\n    a = params[0]\n    b = params[1]\n    return (r**2 + a*np.sin(b*r)) / (1 + np.exp(-a*(r-b)))\n\n",
+          "program_length": 148,
+          "num_variants": 1
+        },
+        {
+          "score": -4.491215800835382,
+          "params": "[0.71903792 0.61400347]",
+          "code": "def potential(r: np.array, params: float) -> float:\n    a = params[0]\n    b = params[1]\n    return (np.sin(r**2 + a*np.sin(b*r)))\n\n",
+          "program_length": 131,
+          "num_variants": 1
+        },
+        {
+          "score": -8.812984021281427,
+          "params": "[0. 0.]",
+          "code": "def potential(r: np.array, params: float) -> float:\n    a = params[0]\n    b = params[1]\n    return r**2 \n\n",
+          "program_length": 106,
+          "num_variants": 2
+        },
+        {
+          "score": -18.07070096867147,
+          "params": "[13.49207776 90.41070221]",
+          "code": "def potential(r: np.array, params: float) -> float:\n    \"\"\"More complex Python function involving an interaction term with creative arrangements of r.\"\"\"\n    a = params[0]\n    b = params[1]\n    return (a**2 + b*np.sin(r)) / (a + r**2) - 0.5*b*np.cos(r) - np.exp(-r**2) - 0.5*r**4\n\n",
+          "program_length": 281,
+          "num_variants": 1
+        }
+      ]
+    },
+    {
+      "island_id": 2,
+      "num_functions": 14,
+      "best_score": -2.892342821201243,
+      "functions": [
+        {
+          "score": -2.892342821201243,
+          "params": "[-0.07093403  0.31647952]",
+          "code": "def potential(r: np.array, params: float) -> float:\n    a = params[0]\n    b = params[1]\n    return (a*np.sin(b*r) - np.cos(b*r)**3 + 0.5*a/b*np.sin(b*r)**2 + 0.1*np.log(r) + 0.2*np.tanh(b*r)) / (r**2 + 1)\n\n",
+          "program_length": 206,
+          "num_variants": 44
+        },
+        {
+          "score": -3.2227350220025484,
+          "params": "[ 0.65693832 -1.01326356]",
+          "code": "def potential(r: np.array, params: float) -> float:\n    a = params[0]\n    b = params[1]\n    return (a*np.sin(b*r) - 0.5*a/b*np.sin(b*r)**2 + 0.1*np.log(r) + 0.2*np.tanh(b*r)) / (r**2 + 1)\n\n",
+          "program_length": 189,
+          "num_variants": 1
+        },
+        {
+          "score": -3.336433122958672,
+          "params": "[-0.14321965  0.50412027]",
+          "code": "def potential(r: np.array, params: float) -> float:\n    a = params[0]\n    b = params[1]\n    return a*np.sin(b*r) - np.cos(b*r)**3 + 0.5*a/b*np.sin(b*r)**2 + 0.1*np.log(r) + 0.2*np.tanh(b*r)\n\n",
+          "program_length": 191,
+          "num_variants": 1
+        },
+        {
+          "score": -3.730357130528101,
+          "params": "[ 8.42813412e+01 -1.32564919e-02]",
+          "code": "def potential(r: np.array, params: float) -> float:\n    a = params[0]\n    b = params[1]\n    return r**2 + a*np.sin(b*r) - np.cos(b*r)**3 + 0.5*a/b*np.sin(b*r)**2 + 0.1*np.log(r) + 0.2*np.tanh(b*r)\n\n",
+          "program_length": 198,
+          "num_variants": 14
+        },
+        {
+          "score": -3.7313055753358206,
+          "params": "[ 6.17097672e+01 -1.81527413e-02]",
+          "code": "def potential(r: np.array, params: float) -> float:\n    a = params[0]\n    b = params[1]\n    return r**2 + a*np.sin(b*r) - np.cos(b*r)**3 + 0.5*a/b*np.sin(b*r)**2 + 0.1*np.log(r) + 0.2*np.tanh(b*r) + 0.05*np.sin(r/10)**4\n\n",
+          "program_length": 221,
+          "num_variants": 7
+        },
+        {
+          "score": -3.744025875656385,
+          "params": "[-5.81956119e+01  1.87359558e-02]",
+          "code": "def potential(r: np.array, params: float) -> float:\n    a = params[0]\n    b = params[1]\n    return r**2 + a*np.sin(b*r) - np.cos(b*r)**3 + 0.5*a/b*np.sin(b*r)**2 - 0.1*np.log(r) - 0.2*np.tanh(b*r)\n\n",
+          "program_length": 198,
+          "num_variants": 3
+        },
+        {
+          "score": -3.746179110104638,
+          "params": "[-7.12239924e+01  1.55328325e-02]",
+          "code": "def potential(r: np.array, params: float) -> float:\n    a = params[0]\n    b = params[1]\n    return r**2 + a*np.sin(b*r) - np.cos(b*r)**3 + 0.5*a/b*np.sin(b*r)**2\n\n",
+          "program_length": 163,
+          "num_variants": 26
+        },
+        {
+          "score": -4.245321955055594,
+          "params": "[-3.11498728e+00 -3.70469097e-07]",
+          "code": "def potential(r: np.array, params: float) -> float:\n    a = params[0]\n    b = params[1]\n    return r**2 + a/b*np.sin(b*r)\n\n",
+          "program_length": 123,
+          "num_variants": 1
+        },
+        {
+          "score": -4.246167263539678,
+          "params": "[ 1.84670342e+02 -1.68392005e-02]",
+          "code": "def potential(r: np.array, params: float) -> float:\n    a = params[0]\n    b = params[1]\n    return r**2 + a*np.sin(b*r)\n\n",
+          "program_length": 121,
+          "num_variants": 15
+        },
+        {
+          "score": -4.363850451716006,
+          "params": "[0. 0.]",
+          "code": "def potential(r: np.array, params: float) -> float:\n    a = params[0]\n    b = params[1]\n    return (a*np.sin(b*r))**2 / (r + 1)\n\n",
+          "program_length": 129,
+          "num_variants": 1
+        },
+        {
+          "score": -4.42774895158244,
+          "params": "[ 2.23934808e+02 -1.23791011e-02]",
+          "code": "def potential(r: np.array, params: float) -> float:\n    a = params[0]\n    b = params[1]\n    return r**2 + a*np.sin(b*r) - np.cos(b*r)**3\n\n",
+          "program_length": 138,
+          "num_variants": 13
+        },
+        {
+          "score": -4.8412470735170805,
+          "params": "[ 9.44016241 -0.17045436]",
+          "code": "def potential(r: np.array, params: float) -> float:\n    a = params[0]\n    b = params[1]\n    return r**2 + a*np.sin(b*r) - 0.5*a*np.cos(b*r)\n\n",
+          "program_length": 141,
+          "num_variants": 1
+        },
+        {
+          "score": -5.757090117301196,
+          "params": "[-1.78351074  0.72402445]",
+          "code": "def potential(r: np.array, params: float) -> float:\n    a = params[0]\n    b = params[1]\n    return r**2 + a*np.sin(b*r) + 0.5*a*(r**3 - 3*r**2 + 2*r - 1)\n\n",
+          "program_length": 155,
+          "num_variants": 1
+        },
+        {
+          "score": -8.812984021281427,
+          "params": "[0. 0.]",
+          "code": "def potential(r: np.array, params: float) -> float:\n    a = params[0]\n    b = params[1]\n    return r**2 \n\n",
+          "program_length": 106,
+          "num_variants": 1
+        }
+      ]
+    },
+    {
+      "island_id": 3,
+      "num_functions": 16,
+      "best_score": -2.0533992753134833,
+      "functions": [
+        {
+          "score": -2.0533992753134833,
+          "params": "[0.02474422 0.72903247]",
+          "code": "def potential(r: np.array, params: float) -> float:\n    \"\"\"Improved version of `potential_v4`.\"\"\"\n    a = params[0]\n    b = params[1]\n    return (1 / r**2 + 1) * (a - b / r**3) + (1 / (r**4 + 1)) * (1 / (r**6 + 1)) * np.sin(r)\n\n",
+          "program_length": 228,
+          "num_variants": 9
+        },
+        {
+          "score": -2.071764554696321,
+          "params": "[0.03875385 1.14357196]",
+          "code": "def potential(r: np.array, params: float) -> float:\n    \"\"\"Complex version of the potential function with creative interaction term.\"\"\"\n    a = params[0]\n    b = params[1]\n    return (1 / r**2 + 1) * (a - b / r**3) + np.sin(r) / (r**4 + 1) + np.cos(r) / (r**6 + 1)\n\n",
+          "program_length": 266,
+          "num_variants": 17
+        },
+        {
+          "score": -2.077948642344932,
+          "params": "[0.11431574 1.00767899]",
+          "code": "def potential(r: np.array, params: float) -> float:\n    a = params[0]\n    b = params[1]\n    return (1 / r**2 + 1) * (a - b / r**3) + (1 / (r**4 + 1)) * (1 / (r**6 + 1)) * np.sin(r) + np.cos(r) / (r**2 + 1)\n\n",
+          "program_length": 207,
+          "num_variants": 54
+        },
+        {
+          "score": -2.7076344366909137,
+          "params": "[ -4.01528302 -67.38118798]",
+          "code": "def potential(r: np.array, params: float) -> float:\n    a = params[0]\n    b = params[1]\n    return r**2 * np.sin(np.sqrt(abs(r)) + 1) + (1 / r**3) * (a - b * np.cos(r))\n\n",
+          "program_length": 170,
+          "num_variants": 1
+        },
+        {
+          "score": -3.2091031989709715,
+          "params": "[0.00623982 0.23763788]",
+          "code": "def potential(r: np.array, params: float) -> float:\n    a = params[0]\n    b = params[1]\n    return r**2 * (a - b / r**3)\n\n",
+          "program_length": 122,
+          "num_variants": 1
+        },
+        {
+          "score": -3.2100353663101533,
+          "params": "[0.00670204 0.50781299]",
+          "code": "def potential(r: np.array, params: float) -> float:\n    a = params[0]\n    b = params[1]\n    return r**2 * (a - b / r**3) + 1/(r**2 + 1) - 1/(r**4 + 1)\n\n",
+          "program_length": 152,
+          "num_variants": 2
+        },
+        {
+          "score": -3.214032721752142,
+          "params": "[0.00513708 0.44823404]",
+          "code": "def potential(r: np.array, params: float) -> float:\n    \"\"\"Improved version of `potential_v5`.\"\"\"\n    a = params[0]\n    b = params[1]\n    return r**2 * (a - b / r**3) + 1/(r**2 + 1) - 1/(r**4 + 1) - 1/(r**6 + 1)\n\n",
+          "program_length": 213,
+          "num_variants": 3
+        },
+        {
+          "score": -3.215760672151132,
+          "params": "[0.01043223 0.67545958]",
+          "code": "def potential(r: np.array, params: float) -> float:\n    a = params[0]\n    b = params[1]\n    return r**2 * (a - b / r**3) + 1/(r**2 + 1)\n\n",
+          "program_length": 137,
+          "num_variants": 9
+        },
+        {
+          "score": -3.258083863054877,
+          "params": "[-0.07306037 -1.88081354]",
+          "code": "def potential(r: np.array, params: float) -> float:\n    a = params[0]\n    b = params[1]\n    return r**2 * (a - b / r**3) + 1/(r**2 + 1) - 1/(r**4 + 1) - 1/(r**6 + 1) - np.sin(r)\n\n",
+          "program_length": 179,
+          "num_variants": 4
+        },
+        {
+          "score": -3.262728263135623,
+          "params": "[-0.06979236 -1.98334092]",
+          "code": "def potential(r: np.array, params: float) -> float:\n    a = params[0]\n    b = params[1]\n    return r**2 * (a - b / r**3) + 1/(r**4 + 1) - 1/(r**6 + 1) - np.sin(r)\n\n",
+          "program_length": 164,
+          "num_variants": 1
+        },
+        {
+          "score": -3.5183142260036053,
+          "params": "[0.06225464 0.22325713]",
+          "code": "def potential(r: np.array, params: float) -> float:\n    a = params[0]\n    b = params[1]\n    return r**2 * (a - b / r) + 1/r**3\n\n",
+          "program_length": 128,
+          "num_variants": 2
+        },
+        {
+          "score": -3.593893396798184,
+          "params": "[0.02554187 0.08860314]",
+          "code": "def potential(r: np.array, params: float) -> float:\n    a = params[0]\n    b = params[1]\n    return r**2 * (a - b / r)\n\n",
+          "program_length": 119,
+          "num_variants": 1
+        },
+        {
+          "score": -3.864106394470117,
+          "params": "[-0.02889133 -0.0080887 ]",
+          "code": "def potential(r: np.array, params: float) -> float:\n    a = params[0]\n    b = params[1]\n    return r**2 * (a - b * r)\n\n",
+          "program_length": 119,
+          "num_variants": 3
+        },
+        {
+          "score": -8.812984021281427,
+          "params": "[0. 0.]",
+          "code": "def potential(r: np.array, params: float) -> float:\n    a = params[0]\n    b = params[1]\n    return r**2 \n\n",
+          "program_length": 106,
+          "num_variants": 2
+        },
+        {
+          "score": -25.985967433143134,
+          "params": "[0.0203849  1.10008131]",
+          "code": "def potential(r: np.array, params: float) -> float:\n    a = params[0]\n    b = params[1]\n    return r**2 * (a - b / r**3) + 1/(r**2 - 1)\n\n",
+          "program_length": 137,
+          "num_variants": 1
+        },
+        {
+          "score": -51.34095662151496,
+          "params": "[0.0283525  0.00780286]",
+          "code": "def potential(r: np.array, params: float) -> float:\n    a = params[0]\n    b = params[1]\n    return r**2 * (a - b * r) + 1 / (r**3 - r**4)\n\n",
+          "program_length": 139,
+          "num_variants": 1
+        }
+      ]
+    },
+    {
+      "island_id": 4,
+      "num_functions": 9,
+      "best_score": -3.8130036286410878,
+      "functions": [
+        {
+          "score": -3.8130036286410878,
+          "params": "[ 8.43153122 -2.28261678]",
+          "code": "def potential(r: np.array, params: float) -> float:\n    a = params[0]\n    b = params[1]\n    return (r**2 + a*b*np.sin(b*r)) / (1 - 0.5*a*b*r**3)\n\n",
+          "program_length": 146,
+          "num_variants": 72
+        },
+        {
+          "score": -4.084538768297287,
+          "params": "[3.48802958 0.64296567]",
+          "code": "def potential(r: np.array, params: float) -> float:\n    a = params[0]\n    b = params[1]\n    return r**2 + a*b*np.sin(b*r) - 0.5*a*b*r**3 + 0.1*a*b*r**4\n\n",
+          "program_length": 153,
+          "num_variants": 23
+        },
+        {
+          "score": -4.21676460810175,
+          "params": "[0.29599757 2.00398936]",
+          "code": "def potential(r: np.array, params: float) -> float:\n    a = params[0]\n    b = params[1]\n    return r**2 + a*b*np.sin(b*r) - 0.5*a*b*r**3\n\n",
+          "program_length": 138,
+          "num_variants": 12
+        },
+        {
+          "score": -4.764992839197895,
+          "params": "[ 8.79327417 -0.02211682]",
+          "code": "def potential(r: np.array, params: float) -> float:\n    \"\"\"Example 7: A more complex function with creative arrangement of the variable r.\"\"\"\n    a = params[0]\n    b = params[1]\n    return (r**2 + a*b*np.sin(b*r)) / (1 - 0.5*a*b*r**3) + 0.1*a*b*r**4\n\n",
+          "program_length": 251,
+          "num_variants": 1
+        },
+        {
+          "score": -6.477483422608927,
+          "params": "[0. 0.]",
+          "code": "def potential(r: np.array, params: float) -> float:\n    a = params[0]\n    b = params[1]\n    return (a*b*np.sin(b*r) + r**2) / (1 + (a*b*np.cos(b*r))**2)\n\n",
+          "program_length": 154,
+          "num_variants": 1
+        },
+        {
+          "score": -7.017761702968786,
+          "params": "[1.92040664 1.25904755]",
+          "code": "def potential(r: np.array, params: float) -> float:\n    a = params[0]\n    b = params[1]\n    return r**2 + a*b*np.sin(b*r) - 0.5*a*b*r**3 + 0.1*a*b*r**4 + 0.01*a*b*r**5\n\n",
+          "program_length": 169,
+          "num_variants": 1
+        },
+        {
+          "score": -7.862978651652952,
+          "params": "[0. 0.]",
+          "code": "def potential(r: np.array, params: float) -> float:\n    a = params[0]\n    b = params[1]\n    return r**2 + a*b*np.sin(b*r)\n\n",
+          "program_length": 123,
+          "num_variants": 1
+        },
+        {
+          "score": -8.068219113378788,
+          "params": "[ 5.15000193e+03 -4.88001405e-05]",
+          "code": "def potential(r: np.array, params: float) -> float:\n    a = params[0]\n    b = params[1]\n    return r**2 + a*b*np.sin(b*r) - 0.5*a*b*r**3 + 0.1*a*b*r**4 + 0.01*a*b*r**5 + 0.001*a*b*r**6\n\n",
+          "program_length": 186,
+          "num_variants": 1
+        },
+        {
+          "score": -8.812984021281427,
+          "params": "[0. 0.]",
+          "code": "def potential(r: np.array, params: float) -> float:\n    a = params[0]\n    b = params[1]\n    return r**2 \n\n",
+          "program_length": 106,
+          "num_variants": 2
+        }
+      ]
+    },
+    {
+      "island_id": 5,
+      "num_functions": 12,
+      "best_score": -3.425375543613949,
+      "functions": [
+        {
+          "score": -3.425375543613949,
+          "params": "[-0.13447554  0.12031561]",
+          "code": "def potential(r: np.array, params: float) -> float:\n    a = params[0]\n    b = params[1]\n    return (a**2 + 3*b**2)*np.sin(r*a) + 0.5*a*b*np.cos(r*b)\n\n",
+          "program_length": 150,
+          "num_variants": 7
+        },
+        {
+          "score": -4.246167263539678,
+          "params": "[ 1.84670342e+02 -1.68392005e-02]",
+          "code": "def potential(r: np.array, params: float) -> float:\n    a = params[0]\n    b = params[1]\n    return r**2 + a*np.sin(b*r)\n\n",
+          "program_length": 121,
+          "num_variants": 27
+        },
+        {
+          "score": -4.967173374875884,
+          "params": "[ 1.55517206e+02 -2.43330539e-02]",
+          "code": "def potential(r: np.array, params: float) -> float:\n    a = params[0]\n    b = params[1]\n    return r**2 + a*np.sin(b*r) - 0.5*a*b*np.cos(b*r)\n\n",
+          "program_length": 143,
+          "num_variants": 1
+        },
+        {
+          "score": NaN,
+          "params": "[0. 0.]",
+          "code": "def potential(r: np.array, params: float) -> float:\n    a = params[0]\n    b = params[1]\n    return (a**2 + 3*b**2)*np.sin(r/a) + 0.5*a*b*np.cos((r**2 + 1)/b)\n\n",
+          "program_length": 159,
+          "num_variants": 1
+        },
+        {
+          "score": -4.3617491557950885,
+          "params": "[ 1.46392968e+02 -1.80048920e-02]",
+          "code": "def potential(r: np.array, params: float) -> float:\n    a = params[0]\n    b = params[1]\n    return r**2 + a*np.sin(b*r) + 0.5*a*b*np.cos(b*r)\n\n",
+          "program_length": 143,
+          "num_variants": 6
+        },
+        {
+          "score": -5.044712308131658,
+          "params": "[-6.44363293  0.13233033]",
+          "code": "def potential(r: np.array, params: float) -> float:\n    a = params[0]\n    b = params[1]\n    return r**2 + a*np.sin(b*r) + a*np.cos(b*r)\n\n",
+          "program_length": 137,
+          "num_variants": 1
+        },
+        {
+          "score": -5.092198208930251,
+          "params": "[ 2.03971775e+02 -1.54798483e-02]",
+          "code": "def potential(r: np.array, params: float) -> float:\n    a = params[0]\n    b = params[1]\n    return r**2 + a*np.sin(b*r) + 1/(r**2 + 1)\n\n",
+          "program_length": 136,
+          "num_variants": 1
+        },
+        {
+          "score": -5.214002417511847,
+          "params": "[1.69587238e+02 1.13044742e-02]",
+          "code": "def potential(r: np.array, params: float) -> float:\n    a = params[0]\n    b = params[1]\n    return r**2 + a*np.sin(b*r) - 0.5*r**3\n\n",
+          "program_length": 132,
+          "num_variants": 1
+        },
+        {
+          "score": -5.450518278946467,
+          "params": "[10.40135124 -5.22456079]",
+          "code": "def potential(r: np.array, params: float) -> float:\n    \"\"\"Improved version of `potential_v5`.\"\"\"\n    a = params[0]\n    b = params[1]\n    return r**2 + a*np.sin(b/r)\n\n",
+          "program_length": 167,
+          "num_variants": 1
+        },
+        {
+          "score": -6.234856296630611,
+          "params": "[ 3.46358724e+03 -9.55179589e-03]",
+          "code": "def potential(r: np.array, params: float) -> float:\n    a = params[0]\n    b = params[1]\n    return r**2 + a*np.sin(b*r) / (r**3 + 1)\n\n",
+          "program_length": 134,
+          "num_variants": 1
+        },
+        {
+          "score": -8.812984021281427,
+          "params": "[0. 0.]",
+          "code": "def potential(r: np.array, params: float) -> float:\n    a = params[0]\n    b = params[1]\n    return r**2 \n\n",
+          "program_length": 106,
+          "num_variants": 2
+        },
+        {
+          "score": -41.4780734310812,
+          "params": "[10.06695682 -0.35899816]",
+          "code": "def potential(r: np.array, params: float) -> float:\n    a = params[0]\n    b = params[1]\n    return (r**2 + a*np.sin(b*r))**3 - 4*a*r*np.cos(b*r) + 3*b*r**2\n\n",
+          "program_length": 157,
+          "num_variants": 1
+        }
+      ]
+    },
+    {
+      "island_id": 6,
+      "num_functions": 7,
+      "best_score": -2.828679109325499,
+      "functions": [
+        {
+          "score": -2.828679109325499,
+          "params": "[-0.21491488  0.00479659]",
+          "code": "def potential(r: np.array, params: float) -> float:\n    \"\"\"Improved version of `potential_v5`.\"\"\"\n    a = params[0]\n    b = params[1]\n    return (a**2 + b**3)*np.sin(r)**2 - 0.5*a*b*np.cos(r)**2 + a*np.sin(r)**4 - b*np.cos(r)**4\n\n",
+          "program_length": 230,
+          "num_variants": 16
+        },
+        {
+          "score": -2.8292677992404918,
+          "params": "[-0.41778982 -0.21855803]",
+          "code": "def potential(r: np.array, params: float) -> float:\n    \"\"\"Improved version of `potential_v5`.\"\"\"\n    a = params[0]\n    b = params[1]\n    return (a**2 + b**3)*np.sin(r)**2 - 0.5*a*b*np.cos(r)**2 + a*np.sin(r)**4 - b*np.cos(r)**4 + 0.1*np.sin(r)**6 - 0.2*np.cos(r)**6\n\n",
+          "program_length": 268,
+          "num_variants": 32
+        },
+        {
+          "score": -2.830864434988009,
+          "params": "[-0.07132146 -0.18724592]",
+          "code": "def potential(r: np.array, params: float) -> float:\n    \"\"\"Improved version of `potential_v5`.\"\"\"\n    a = params[0]\n    b = params[1]\n    return (a**2 + b**3)*np.sin(r)**2 - 0.5*a*b*np.cos(r)**2 + a*np.sin(r)**4 - b*np.cos(r)**4 - 0.1*np.sin(r)**6 - 0.2*np.cos(r)**6\n\n",
+          "program_length": 268,
+          "num_variants": 34
+        },
+        {
+          "score": -2.9989538335332906,
+          "params": "[4.62792442e-05 1.12626899e-03]",
+          "code": "def potential(r: np.array, params: float) -> float:\n    a = params[0]\n    b = params[1]\n    return (a**2 + b**3)*np.sin(r)**2 - 0.5*a*b*np.cos(r)**2\n\n",
+          "program_length": 150,
+          "num_variants": 17
+        },
+        {
+          "score": -4.26367053005446,
+          "params": "[-0.00151165 -0.49225056]",
+          "code": "def potential(r: np.array, params: float) -> float:\n    \"\"\"Improved version of `potential_v3`.\"\"\"\n    a = params[0]\n    b = params[1]\n    return (a**2 + b**3)*np.sin(r)**2\n\n",
+          "program_length": 173,
+          "num_variants": 3
+        },
+        {
+          "score": -5.511760385099507,
+          "params": "[1.90855981 0.3559735 ]",
+          "code": "def potential(r: np.array, params: float) -> float:\n    a = params[0]\n    b = params[1]\n    return (a**2 + b**3)*np.sin(r)**2 + 5*np.cos(2*r) - 2*np.exp(-r/2)\n\n",
+          "program_length": 160,
+          "num_variants": 1
+        },
+        {
+          "score": -8.812984021281427,
+          "params": "[0. 0.]",
+          "code": "def potential(r: np.array, params: float) -> float:\n    a = params[0]\n    b = params[1]\n    return r**2 \n\n",
+          "program_length": 106,
+          "num_variants": 4
+        }
+      ]
+    },
+    {
+      "island_id": 7,
+      "num_functions": 0,
+      "best_score": null,
+      "functions": []
+    },
+    {
+      "island_id": 8,
+      "num_functions": 11,
+      "best_score": -3.5417529485581665,
+      "functions": [
+        {
+          "score": -3.5417529485581665,
+          "params": "[1.85879962 0.81505045]",
+          "code": "def potential(r: np.array, params: float) -> float:\n    \"\"\"Improved version of `potential_v5`.\"\"\"\n    a = params[0]\n    b = params[1]\n    return r**2 + a*np.sin(b*r) - 2*a*b*r + a**2*np.cos(b*r) + np.exp(-r/a) * (1-np.cos(b*r))**3\n\n",
+          "program_length": 232,
+          "num_variants": 29
+        },
+        {
+          "score": -3.600110837994989,
+          "params": "[1.82923395 0.77885853]",
+          "code": "def potential(r: np.array, params: float) -> float:\n    a = params[0]\n    b = params[1]\n    return r**2 + a*np.sin(b*r) - 2*a*b*r + a**2*np.cos(b*r)\n\n",
+          "program_length": 150,
+          "num_variants": 65
+        },
+        {
+          "score": -3.606368799143756,
+          "params": "[1.78623504 0.80795001]",
+          "code": "def potential(r: np.array, params: float) -> float:\n    \"\"\"Improved version of `potential_v4`.\"\"\"\n    a = params[0]\n    b = params[1]\n    return r**2 + a*np.sin(b*r) - 2*a*b*r + a**2*np.cos(b*r) + np.exp(-r/a) * (1-np.cos(b*r))\n\n",
+          "program_length": 229,
+          "num_variants": 14
+        },
+        {
+          "score": -3.6693289224292176,
+          "params": "[1.78679826 0.88196511]",
+          "code": "def potential(r: np.array, params: float) -> float:\n    \"\"\"Improved version of `potential_v5`.\"\"\"\n    a = params[0]\n    b = params[1]\n    return r**2 + a*np.sin(b*r) - 2*a*b*r + a**2*np.cos(b*r) + np.exp(-r/a) * (1-np.cos(b*r)) + np.log(r+1)\n\n",
+          "program_length": 243,
+          "num_variants": 5
+        },
+        {
+          "score": -4.034379274888554,
+          "params": "[0.14675837 1.88844651]",
+          "code": "def potential(r: np.array, params: float) -> float:\n    a = params[0]\n    b = params[1]\n    return r**2 + a*np.sin(b*r) - 2*a*b*r + a**2*np.cos(b*r) - a*b*r**3 + np.log(r)\n\n",
+          "program_length": 173,
+          "num_variants": 1
+        },
+        {
+          "score": -4.099830653345783,
+          "params": "[ 0.10427943 -0.58103002]",
+          "code": "def potential(r: np.array, params: float) -> float:\n    a = params[0]\n    b = params[1]\n    return (a * r**2 + np.sin(b*r)) / (r**3 - 4*r**2 + 8*r - 3)\n\n",
+          "program_length": 153,
+          "num_variants": 1
+        },
+        {
+          "score": -4.246167263539678,
+          "params": "[ 1.84670342e+02 -1.68392005e-02]",
+          "code": "def potential(r: np.array, params: float) -> float:\n    a = params[0]\n    b = params[1]\n    return r**2 + a*np.sin(b*r)\n\n",
+          "program_length": 121,
+          "num_variants": 5
+        },
+        {
+          "score": -4.507622162420608,
+          "params": "[1.94477911 0.82571245]",
+          "code": "def potential(r: np.array, params: float) -> float:\n    a = params[0]\n    b = params[1]\n    return r**2 + a*np.sin(b*r) - 2*a*b*r + a**2*np.cos(b*r) + a*np.log(b*r) + b*np.exp(-r)\n\n",
+          "program_length": 181,
+          "num_variants": 1
+        },
+        {
+          "score": -4.725960017908324,
+          "params": "[-13.81233133   0.71574989]",
+          "code": "def potential(r: np.array, params: float) -> float:\n    a = params[0]\n    b = params[1]\n    return r**2 + a*np.sin(b*r) + 0.5*a*np.cos(2*b*r)\n\n",
+          "program_length": 143,
+          "num_variants": 1
+        },
+        {
+          "score": -8.683780316487791,
+          "params": "[0. 0.]",
+          "code": "def potential(r: np.array, params: float) -> float:\n    a = params[0]\n    b = params[1]\n    return r**2 + (a*np.sin(b*r))**3 - 2*(a*b)*(a*np.sin(b*r))**2 + (a**2)*(np.cos(b*r))**4\n\n",
+          "program_length": 181,
+          "num_variants": 1
+        },
+        {
+          "score": -8.812984021281427,
+          "params": "[0. 0.]",
+          "code": "def potential(r: np.array, params: float) -> float:\n    a = params[0]\n    b = params[1]\n    return r**2 \n\n",
+          "program_length": 106,
+          "num_variants": 2
+        }
+      ]
+    },
+    {
+      "island_id": 9,
+      "num_functions": 16,
+      "best_score": -2.749835408466881,
+      "functions": [
+        {
+          "score": -2.749835408466881,
+          "params": "[ 0.00134186 -0.00134185]",
+          "code": "def potential(r: np.array, params: float) -> float:\n    a = params[0]\n    b = params[1]\n    return (a*r**3 + b*r**4)/(r**2 + 1) - a*np.sin(b*r) + a*(r**2 + 1)**(-1)*(r**2 + 1)**(1/3) - np.exp(-r**2/(a+b))\n\n",
+          "program_length": 206,
+          "num_variants": 10
+        },
+        {
+          "score": -2.8259472864474597,
+          "params": "[-0.08193454  0.02439701]",
+          "code": "def potential(r: np.array, params: float) -> float:\n    a = params[0]\n    b = params[1]\n    return (a*r**3 + b*r**4)/(r**2 + 1) - a*np.sin(b*r) + a*(r**2 + 1)**(-1)*(r**2 + 1)**(1/3)\n\n",
+          "program_length": 184,
+          "num_variants": 13
+        },
+        {
+          "score": -2.865895844042809,
+          "params": "[-0.2140256  0.0583013]",
+          "code": "def potential(r: np.array, params: float) -> float:\n    a = params[0]\n    b = params[1]\n    return (a*r**3 + b*r**4)/(r**2 + 1) - a*np.sin(b*r) + a*(r**2 + 1)**(-1)*(r**2 + 1)**(1/3) + np.exp(-r)\n\n",
+          "program_length": 197,
+          "num_variants": 22
+        },
+        {
+          "score": -2.924955820521478,
+          "params": "[ 0.00134186 -0.00134185]",
+          "code": "def potential(r: np.array, params: float) -> float:\n    a = params[0]\n    b = params[1]\n    return (a*r**3 + b*r**4)/(r**2 + 1) - a*np.sin(b*r) + a*(r**2 + 1)**(-1)*(r**2 + 1)**(1/3) + np.exp(-r**2/(a+b))\n\n",
+          "program_length": 206,
+          "num_variants": 23
+        },
+        {
+          "score": -2.940936247057784,
+          "params": "[-0.10214192  0.02833599]",
+          "code": "def potential(r: np.array, params: float) -> float:\n    a = params[0]\n    b = params[1]\n    return (a*r**3 + b*r**4)/(r**2 + 1) - a*np.sin(b*r)\n\n",
+          "program_length": 145,
+          "num_variants": 25
+        },
+        {
+          "score": -2.9583016853936073,
+          "params": "[-0.04837617  0.04837618]",
+          "code": "def potential(r: np.array, params: float) -> float:\n    a = params[0]\n    b = params[1]\n    return (a*np.sin(b*r**2 + r**3) + b*(r**2 + 1)**(-1)*(r**2 + 1)**(1/3))/(r**2 + 1) - a*np.sin(b*r**2 + r**3) + a*(r**2 + 1)**(-1)*(r**2 + 1)**(1/3) - np.exp(-r**2/(a+b))\n\n",
+          "program_length": 263,
+          "num_variants": 4
+        },
+        {
+          "score": -3.0010674717395998,
+          "params": "[-0.11604793  0.11604793]",
+          "code": "def potential(r: np.array, params: float) -> float:\n    a = params[0]\n    b = params[1]\n    return (a*np.sin(b*r) + a*(r**2 + 1)**(-1)*(r**2 + 1)**(1/3))/(r**2 + 1) - a*np.sin(b*r) + a*(r**2 + 1)**(-1)*(r**2 + 1)**(1/3) - np.exp(-r**2/(a+b))\n\n",
+          "program_length": 243,
+          "num_variants": 2
+        },
+        {
+          "score": -3.1835860412503787,
+          "params": "[-1.51186404 -0.22031352]",
+          "code": "def potential(r: np.array, params: float) -> float:\n    a = params[0]\n    b = params[1]\n    return (a*np.exp(-b*r**2) + r**3)/(r**2 + 1) - a*np.sin(b*r) + a*(r**2 + 1)**(-1)*(r**2 + 1)**(1/3)\n\n",
+          "program_length": 193,
+          "num_variants": 3
+        },
+        {
+          "score": -3.4046160746380547,
+          "params": "[-0.32577766  0.07200059]",
+          "code": "def potential(r: np.array, params: float) -> float:\n    a = params[0]\n    b = params[1]\n    return (a*np.sinh(b*r) + a*(r**2 + 1)**(-1)*(r**2 + 1)**(1/3))/(r**2 + 1) - a*np.sin(b*r) + a*(r**2 + 1)**(-1)*(r**2 + 1)**(1/3)\n\n",
+          "program_length": 222,
+          "num_variants": 1
+        },
+        {
+          "score": -3.569164609295107,
+          "params": "[ 0.20680871 -0.37812201]",
+          "code": "def potential(r: np.array, params: float) -> float:\n    a = params[0]\n    b = params[1]\n    return (a*np.sin(b*r**3)/(r**2 + 1))**3 - a*(r**2 + 1)**(-1)*(r**2 + 1)**(1/3)\n\n",
+          "program_length": 172,
+          "num_variants": 1
+        },
+        {
+          "score": -3.860015095672476,
+          "params": "[-0.0989303   0.02833511]",
+          "code": "def potential(r: np.array, params: float) -> float:\n    a = params[0]\n    b = params[1]\n    return (a*r**3 + b*r**4)/(r**2 + 1)\n\n",
+          "program_length": 129,
+          "num_variants": 1
+        },
+        {
+          "score": -4.186422007872193,
+          "params": "[-0.11248486  0.02757965]",
+          "code": "def potential(r: np.array, params: float) -> float:\n    a = params[0]\n    b = params[1]\n    return (a*r**3 + b*r**4)/(r**2 + 1) - a*np.sin(b*r) + a*(r**2 + 1)**(-1)*(r**2 + 1)**(1/3) - a*np.cos(b*r) + a*(r**2 + 1)**(-1)*(r**2 + 1)**(2/3)\n\n",
+          "program_length": 239,
+          "num_variants": 1
+        },
+        {
+          "score": -4.188074564282129,
+          "params": "[11.97799342  0.0927334 ]",
+          "code": "def potential(r: np.array, params: float) -> float:\n    a = params[0]\n    b = params[1]\n    return (a*np.sin(b*r**3) + r**4)/(r**2 + 1) - a*np.cos(b*r) + a*(r**2 + 1)**(-1)*(r**2 + 1)**(1/3)\n\n",
+          "program_length": 192,
+          "num_variants": 1
+        },
+        {
+          "score": -4.246167263539678,
+          "params": "[ 1.84670342e+02 -1.68392005e-02]",
+          "code": "def potential(r: np.array, params: float) -> float:\n    a = params[0]\n    b = params[1]\n    return r**2 + a*np.sin(b*r)\n\n",
+          "program_length": 121,
+          "num_variants": 2
+        },
+        {
+          "score": -4.277391067167975,
+          "params": "[-0.19869112  0.17227065]",
+          "code": "def potential(r: np.array, params: float) -> float:\n    a = params[0]\n    b = params[1]\n    return (a*np.log(r**3 + b*r**4)/(r**2 + 1) - a*np.sin(b*r) + a*(r**2 + 1)**(-1)*(r**2 + 1)**(1/3))\n\n",
+          "program_length": 192,
+          "num_variants": 1
+        },
+        {
+          "score": -8.812984021281427,
+          "params": "[0. 0.]",
+          "code": "def potential(r: np.array, params: float) -> float:\n    a = params[0]\n    b = params[1]\n    return r**2 \n\n",
+          "program_length": 106,
+          "num_variants": 2
+        }
+      ]
+    }
+  ],
+  "timestamp": "2025-05-27 07:13:26",
+  "total_functions": 117
+}

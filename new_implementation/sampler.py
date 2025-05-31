@@ -21,6 +21,7 @@ import numpy as np
 from transformers import AutoTokenizer, AutoModelForCausalLM
 import evaluator
 import programs_database
+from openai import OpenAI
 
 import time
 import json
@@ -28,6 +29,7 @@ import multiprocessing
 from typing import Collection, Any
 import http.client
 import sampler
+
 
 import requests
 
@@ -58,91 +60,6 @@ class LLM:
     """Returns multiple predicted continuations of `prompt`."""
     return [self._draw_sample(prompt) for _ in range(self._samples_per_prompt)]
   
-# class GPT2_LLM(LLM):
-#     """LLM implementation using GPT-2 for code generation with enhanced prompting."""
-    
-#     def __init__(self, samples_per_prompt: int, model_name: str = "gpt2"):
-#         super().__init__(samples_per_prompt)
-#         self.tokenizer = GPT2Tokenizer.from_pretrained(model_name)
-#         self.model = GPT2LMHeadModel.from_pretrained(model_name)
-#         self.device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
-#         self.model.to(self.device)
-#         self.tokenizer.pad_token = self.tokenizer.eos_token
-#         self.additional_prompt = (
-#             'Follow the structure of the potential function', 
-#             'Test different configurations of r, like 1/r'
-#         )
-
-#     def _draw_sample(self, prompt: str, max_new_tokens: int = 200) -> str:
-#         """Generates code continuation with enhanced prompting."""
-#         # Combine original prompt with additional instructions
-#         enhanced_prompt = f"{prompt}{self.additional_prompt}\n\n"
-        
-#         inputs = self.tokenizer(enhanced_prompt, 
-#                               return_tensors="pt", 
-#                               truncation=True, 
-#                               max_length=1024,  # Adjust based on model limits
-#                               padding=True).to(self.device)
-        
-#         outputs = self.model.generate(
-#             **inputs,
-#             max_new_tokens=max_new_tokens,
-#             do_sample=True,
-#             temperature=0.7,
-#             top_k=50,
-#             top_p=0.9,
-#             num_return_sequences=1,
-#             pad_token_id=self.tokenizer.eos_token_id,
-#             eos_token_id=self.tokenizer.eos_token_id,
-#         )
-        
-#         # Extract only the new generated portion
-#         generated = outputs[0][inputs.input_ids.shape[1]:]
-#         print(self.tokenizer.decode(generated, skip_special_tokens=True).strip())
-#         return self.tokenizer.decode(generated, skip_special_tokens=True).strip()
-
-
-
-# class Sampler:
-#     def __init__(self, database, evaluators, samples_per_prompt, max_sample_nums=None):
-#         self._database = database
-#         self._evaluators = evaluators
-#         self._llm = GPT2_LLM(samples_per_prompt)
-#         self._max_sample_nums = max_sample_nums
-
-#     def sample(self, **kwargs):
-#         # print( self._max_sample_nums)
-#         while True:
-#             prompt = self._database.get_prompt()
-#             # print(prompt)
-#             samples = self._llm.draw_samples(prompt.code)
-#             # print(samples)
-#             for sample in samples:
-#                 # Validate we have a complete function
-#                 if not sample.strip().startswith('def '):
-#                     # print(f"Discarding invalid sample:\n{sample[:200]}...")
-#                     continue
-                
-#                 # For initial registration (body only)
-#                 if prompt.version_generated is None:
-#                     # Extract just the body
-#                     lines = sample.split('\n')
-#                     body = '\n'.join(lines[1:]).strip()  # Skip 'def' line
-#                     sample_to_analyse = body
-#                 else:
-#                     # For evolutionary improvements (full function)
-#                     sample_to_analyse = sample
-#                 chosen_evaluator = np.random.choice(self._evaluators)
-#                 chosen_evaluator.analyse(
-#                     sample_to_analyse,
-#                     prompt.island_id,
-#                     prompt.version_generated,
-#                     **kwargs
-#                 )
-                
-#                 if self._max_sample_nums >= self._max_sample_nums:
-#                     return
-
 
 def _trim_preface_of_body(sample: str) -> str:
     """Trim the redundant descriptions/symbols/'def' declaration before the function body."""
@@ -161,6 +78,103 @@ def _trim_preface_of_body(sample: str) -> str:
         return code
     return sample
 
+class DeepSeekAPI_LLM(sampler.LLM):
+    """DeepSeek API implementation matching your original class structure."""
+    
+    def __init__(self, samples_per_prompt: int, trim: bool = True) -> None:
+        super().__init__(samples_per_prompt)
+        self._trim = trim
+        self._client = OpenAI(
+            api_key="your_api_key_here",  # Get from https://platform.deepseek.com/
+            base_url="https://api.deepseek.com/v1"
+        )
+        
+        self.additional_prompt = (
+            'Complete a different Python function. '
+            'Only output the Python code, no descriptions. '
+            'Experiment with different forms—like inverses and powers.'
+        )
+
+    def draw_samples(self, prompt: str) -> Collection[str]:
+        """Identical to your original method but using the real API"""
+        all_samples = []
+        enhanced_prompt = f"{prompt}\n{self.additional_prompt}"
+        
+        for _ in range(self._samples_per_prompt):
+            try:
+                response = self._client.chat.completions.create(
+                    model="deepseek-coder",  # or "deepseek-chat"
+                    messages=[{"role": "user", "content": enhanced_prompt}],
+                    max_tokens=500,
+                    temperature=0.6,
+                    top_p=0.9
+                ).choices[0].message.content
+                
+                if self._trim:
+                    response = _trim_preface_of_body(response)
+                all_samples.append(response)
+            except Exception as e:
+                print(f"Error: {e}")
+                continue
+        return all_samples
+class deep_seek_LocalLLM(sampler.LLM):
+    """Locally-run DeepSeek LLM (free & offline)."""
+    
+    def __init__(self, samples_per_prompt: int, batch_inference: bool = False, trim=True) -> None:
+        super().__init__(samples_per_prompt)
+        # self._model_name = "deepseek-ai/deepseek-llm-7b"  # Free model (7B params)
+        # AutoModelForCausalLM.from_pretrained("deepseek-ai/deepseek-coder-6.7b-base", resume_download=True)
+       
+        self._model_name = "deepseek-ai/deepseek-coder-6.7b-instruct"
+        # Alternative: "deepseek-ai/deepseek-coder-6.7b" (for code generation)
+        self._trim = trim
+        self._device = "cuda" if torch.cuda.is_available() else "cpu"
+        
+        # Load model (free, no API key needed)
+        self.tokenizer = AutoTokenizer.from_pretrained(self._model_name)
+        self.model = AutoModelForCausalLM.from_pretrained(
+            self._model_name,
+            torch_dtype=torch.float16 if "cuda" in self._device else torch.float32,
+            device_map="cpu",
+            trust_remote_code=True,  # Required for DeepSeek models
+        )
+        
+        self.additional_prompt = (
+            'Complete a different Python function. '
+            'Only output the Python code, no descriptions. '
+            'Experiment with different forms—like inverses and powers.'
+        )
+
+    def draw_samples(self, prompt: str) -> Collection[str]:
+        """Generate samples locally."""
+        all_samples = []
+        enhanced_prompt = f"{prompt}\n{self.additional_prompt}"
+        
+        for _ in range(self._samples_per_prompt):
+            try:
+                response = self._generate(enhanced_prompt)
+                if self._trim:
+                    response = _trim_preface_of_body(response)
+                all_samples.append(response)
+            except Exception as e:
+                print(f"Error: {e}")
+                continue
+        return all_samples
+
+    def _generate(self, prompt: str) -> str:
+        """Run local inference."""
+        inputs = self.tokenizer(prompt, return_tensors="pt").to(self._device)
+        
+        outputs = self.model.generate(
+            **inputs,
+            max_new_tokens=500,
+            temperature=0.6,
+            top_p=0.9,
+            pad_token_id=self.tokenizer.eos_token_id,
+        )
+        
+        return self.tokenizer.decode(outputs[0], skip_special_tokens=True)
+
 class LocalLLM(sampler.LLM):
     """Ollama-powered local LLM for code generation."""
     
@@ -170,13 +184,29 @@ class LocalLLM(sampler.LLM):
         self._model = "codellama"  # Use "codellama" for better code generation
         self._trim = trim
         self._batch_inference = batch_inference  # Ollama doesn't support batch inference natively
-        self.additional_prompt = ('Complete a different Pyhton function.'
-                                  'Only output the Python code, no descriptions.'
-                                  'Be creative, test for example 1/r functions.'
-                    
+        # self.additional_prompt = ('Complete a different Pyhton function.'
+        #                           'Only output the Python code, no descriptions.'
+        #                           'Be creative with different forms—like inverses and powers.' 
+        #                           'Do not use np.sin, np.cos, np.exp or np.log.'   
+        #                           'Be creative with constant values multiplying the params.'  
+                                                                        
                              
-        )
-        
+        # )
+        self.additional_prompt = ("""
+                Design a physics-inspired potential function for particle interactions where:
+                1. Particles weakly attract each other at moderate distances.
+                2. Particles strongly repel when too close.
+                3. The potential approaches zero at very large distances.
+                4. Use only simple, smooth mathematical operations (e.g., powers, fractions).
+
+                Constraints: 
+                - No trigonometric functions.
+                - The function must have exactly one equilibrium point (minimum) where attraction balances repulsion.
+                - Use no more than 2 distinct terms in the equation.
+
+                Be concise: provide only the final Python function.
+                """
+                    )
 
     def draw_samples(self, prompt: str) -> Collection[str]:
         """Generate samples using Ollama."""
@@ -198,7 +228,7 @@ class LocalLLM(sampler.LLM):
             except Exception as e:
                 print(f"Ollama error: {e}")
                 continue
-        # print(all_samples)
+        # print('all_samples',all_samples)
         # assert 0 
         return all_samples
 
@@ -209,16 +239,25 @@ class LocalLLM(sampler.LLM):
             "prompt": prompt,
             "stream": False,
             "options": {
-                "temperature": 0.7,  # Control creativity
-                "max_tokens": 150,    # Limit response length
+                "temperature": 0.7,  # Start high for exploration
+                "max_tokens": 500,   # Allow detailed derivations
             }
         }
+        # data = {
+        #     "model": self._model,
+        #     "prompt": prompt,
+        #     "stream": False,
+        #     "options": {
+        #         "temperature": 0.7,  # Control creativity
+        #         "max_tokens": 500,    # Limit response length
+        #     }
+        # }
        
         response = requests.post(
             self._ollama_url,
             headers={"Content-Type": "application/json"},
             data=json.dumps(data),
-            timeout=60 # Give it time to generate
+            timeout=180 # Give it time to generate
         )
         response.raise_for_status()
         return response.json()["response"]
@@ -330,9 +369,9 @@ class Sampler:
             try:
                 prompt = self._database.get_prompt()
                 samples = self._llm.draw_samples(prompt.code)
-                #   print('prompt',prompt)
-                #   print('samples',samples)
-                #   assert 0 
+                # print('prompt',prompt)
+                # print('samples',samples)
+                
                 # This loop can be executed in parallel on remote evaluator machines.
                 for sample in samples:
                     self._global_sample_nums_plus_one()

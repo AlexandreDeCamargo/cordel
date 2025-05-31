@@ -1,1 +1,1 @@
-{"sample_order": 0, "function": "def potential(r: np.array) -> float:\n    return 1 / r\n\n", "score": -6.187466458175449}
+{"sample_order": 0, "function": "def potential(r: np.array, params: float) -> float:\n    # Weak attraction at moderate distances\n    r_mod = 10\n    attraction = -params[0] * (r - r_mod)**2\n    \n    # Strong repulsion when too close\n    repulsion = params[1] * (r < r_mod)\n    \n    return attraction + repulsion\n\n", "score": -3.8591132302076985}

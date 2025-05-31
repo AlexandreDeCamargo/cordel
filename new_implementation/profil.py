@@ -117,12 +117,6 @@ class Profiler:
         else:
             self._patience_counter += 1
 
-        # Check for early stopping
-        if (self._cur_best_program_score <= self._early_stop_threshold and 
-            self._patience_counter >= self._early_stop_patience):
-            self._should_stop = True
-            logging.info(f'\nEarly stopping triggered! Best MSE: {self._cur_best_program_score:.6f}')
-
         # Update statistics
         if function.score is not None:
             self._evaluate_success_program_num += 1
@@ -132,12 +126,12 @@ class Profiler:
         self._tot_sample_time += sample_time
         self._tot_evaluate_time += evaluate_time
 
-    def should_stop(self) -> bool:
-        """Returns True if early stopping conditions are met."""
-        return self._should_stop
+    # def should_stop(self) -> bool:
+    #     """Returns True if early stopping conditions are met."""
+    #     return self._should_stop
 
-    def get_best_function(self) -> Optional[code_manipulation.Function]:
-        """Returns the best function found so far."""
-        if self._cur_best_program_sample_order is not None:
-            return self._all_sampled_functions[self._cur_best_program_sample_order]
-        return None
+    # def get_best_function(self) -> Optional[code_manipulation.Function]:
+    #     """Returns the best function found so far."""
+    #     if self._cur_best_program_sample_order is not None:
+    #         return self._all_sampled_functions[self._cur_best_program_sample_order]
+    #     return None

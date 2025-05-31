@@ -42,11 +42,14 @@ def run_lennard_jones():
     # print(specification)
     # assert 0 
     # Define test inputs
-    inputs = [
-        np.linspace(.8, 4, 50),  # Dense sampling near minimum
-        # np.linspace(1.2, 2.5, 50),   # Attractive tail region
-        # np.linspace(0.7, 0.85, 20)   # Strong repulsive region
-    ]
+    inputs = [(np.linspace(.8, 4., 2000))]
+    params = 1.0, 0.0  
+
+    # inputs = [
+    #     (np.linspace(0.8, 4, 50), 1.0, 1.0),  # Default LJ
+    #     (np.linspace(0.8, 4, 50), 0.5, 1.2),  # Variant 1
+    #     (np.linspace(0.8, 4, 50), 1.5, 0.8),  # Variant 2
+    # ]
     
     # Theoretical LJ potential values
     epsilon = 1.0
@@ -63,12 +66,12 @@ def run_lennard_jones():
     config = config_lib.Config()  # This will use all default values
     
     
-    main(specification, inputs, config)
+    main(specification, inputs, params, config)
     
 
 
-def main(specification: str, inputs: Sequence[Any], config: config_lib.Config, 
-         max_sample_nums: int = 50, 
+def main(specification: str, inputs: Sequence[Any], params, config: config_lib.Config, 
+         max_sample_nums: int = 1000, 
          timeout: int = 120,log_dir='/Users/alexandre/Projects/funsearch_llm/logs',**kwargs):
   """Launches a FunSearch experiment."""
   function_to_evolve, function_to_run = _extract_function_names(specification)
@@ -93,6 +96,7 @@ def main(specification: str, inputs: Sequence[Any], config: config_lib.Config,
         function_to_evolve,
         function_to_run,
         inputs,
+        params,
         timeout_seconds = time_
       ))
   

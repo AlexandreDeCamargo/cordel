@@ -25,7 +25,7 @@ import numpy as np
 import sys
 from typing import Any,Tuple,Type
 import multiprocessing 
-
+from scipy.optimize import minimize
 import contextlib
 
 import code_manipulation
@@ -105,6 +105,7 @@ def _sample_to_program(
     """Returns the compiled generated function and the full runnable program.
     RZ: This function removes the code after the generated function body.
     """
+    # print('generated_code',generated_code)
     body = _trim_function_body(generated_code)
     if version_generated is not None:
         body = code_manipulation.rename_function_calls(
@@ -117,6 +118,9 @@ def _sample_to_program(
     evolved_function = program.get_function(function_to_evolve)
     evolved_function.body = body
     return evolved_function, str(program)
+
+
+
 
 
 class Sandbox:
@@ -153,6 +157,7 @@ class PhysicsSandbox(Sandbox):
             function_to_run: str,  # e.g., 'evaluate'
             function_to_evolve: str,  # e.g., 'lj_formula'
             inputs: Any,  # the dataset (distances in your case)
+            params: Any, 
             timeout_seconds: int,
             **kwargs
     ) -> tuple[Any, bool]:
@@ -164,12 +169,23 @@ class PhysicsSandbox(Sandbox):
             return None, False
 
         try:
-            distances = np.clip(inputs, 0.2, 5.0)  # Numerical safety
+            # print('inputs',inputs)
+            # distances, dios = inputs # Numerical safety
+            # print('distances',distances)
+            # print('dios',dios)
+            # print(inputs)
+            # assert 0 
+            distances = inputs
+            # print('distances',inputs[0])
+            # print(params)
+            
+            # params = -11.0,-1.0
+
             result_queue = multiprocessing.Queue()
             process = multiprocessing.Process(
                 target=self._compile_and_run_function,
                 args=(program, function_to_run, function_to_evolve, 
-                     distances, self._numba_accelerate, result_queue)
+                     distances, params, self._numba_accelerate, result_queue)
             )
             process.start()
             process.join(timeout=timeout_seconds)
@@ -190,13 +206,15 @@ class PhysicsSandbox(Sandbox):
                 print(f"🔥 Sandbox run error: {str(e)}")
             return None, False
 
-    def _compile_and_run_function(self, program, function_to_run, function_to_evolve, 
-                            distances, numba_accelerate, result_queue):
+    def _compile_and_run_function(self, program, function_to_run, 
+                                function_to_evolve, distances,params, 
+                                numba_accelerate, result_queue):
         try:
-            # Prepare namespace with required imports
+            # Prepare namespace with required imports I think this is useless
             all_globals_namespace = {
-                'np': np,
-                'inf': float('inf')
+                # 'np': np,
+                'inf': float('inf'),
+                'minimize': minimize,
             }
             
             # Execute the program
@@ -205,22 +223,29 @@ class PhysicsSandbox(Sandbox):
             # Get the functions
             run_func = all_globals_namespace[function_to_run]
             evolve_func = all_globals_namespace[function_to_evolve]
-            
+            # params = -13.0,-1.0
+            # print('evolve', evolve_func)
             # Handle both parameter styles
-            try:
-                # Case 1: evaluate(potential_func, distances, epsilon, sigma)
-                epsilon = 1.0  # Default value (can be overridden by inputs)
-                sigma = 1.0    # Default value
-                if isinstance(distances, tuple) and len(distances) == 3:
-                    # If inputs are packed as (distances, epsilon, sigma)
-                    distances, epsilon, sigma = distances
-                results = run_func(evolve_func, distances, epsilon, sigma)
-            except TypeError:
-                # Fallback: evaluate(potential_func, distances)
-                results = run_func(evolve_func, distances)
+            # try:
+            #     # Try single-argument call first
+            #     results = run_func(evolve_func, distances)
+            # except TypeError:
+            #     # Fall back to three-argument call if needed
+            # epsilon = 1.0
+            #     sigma = 1.0
+            #     results = run_func(lambda r: evolve_func(r, epsilon, sigma), distances)
+            # try:
+                # Try single-argument call first
+            # params = -2.,-2.
+            results = run_func(evolve_func, distances, params)
+            # except TypeError:
+            #     # Fall back to parameters array
+            #     params = -2.,-2.
+            #     results = run_func(lambda r: evolve_func(r, params), distances, params)
+            #     # print('results',results)
             
             # Validate output type
-            if not isinstance(results, (int, float)):
+            if not isinstance(results, (int, float,tuple)):
                 if self._verbose:
                     print(f"❌ Invalid result type: {type(results)}")
                 result_queue.put((None, False))
@@ -233,7 +258,7 @@ class PhysicsSandbox(Sandbox):
                 import traceback
                 print(f"💥 Execution failed:\n{traceback.format_exc()}")
             result_queue.put((None, False))
-            
+
 def _calls_ancestor(program: str, function_to_evolve: str) -> bool:
   """Returns whether the generated function is calling an earlier version."""
   for name in code_manipulation.get_functions_called(program):
@@ -255,8 +280,9 @@ class Evaluator:
         template: code_manipulation.Program,
         function_to_evolve: str,
         function_to_run: str,
-        inputs: Sequence[Any],
-        timeout_seconds: int = 30,
+        inputs: Any,
+        params: Any, 
+        timeout_seconds: int = 120,
         sandbox_class: Type[Sandbox] = PhysicsSandbox  # Make sandbox configurable
     ):
         self._database = database
@@ -264,6 +290,7 @@ class Evaluator:
         self._function_to_evolve = function_to_evolve
         self._function_to_run = function_to_run
         self._inputs = inputs
+        self._params = params
         self._timeout_seconds = timeout_seconds
         self._sandbox = sandbox_class()  # Now uses passed class
         self._max_array_size = 1000
@@ -276,6 +303,10 @@ class Evaluator:
         **kwargs  # Added for profiling support
     ) -> None:
         """Compiles the sample into a program and executes it on test inputs."""
+        if 'np.exp' in sample or 'exp(' in sample:
+            return None
+        if 'np.log' in sample:
+            return  None
         new_function, program = _sample_to_program(
             sample, version_generated, self._template, self._function_to_evolve)
         
@@ -283,6 +314,7 @@ class Evaluator:
         # print('program',program)
         # assert 0 
         scores_per_test = {}
+        params_per_test = {}
         evaluate_time = time.time()  # Start timing
         print(50*'-')
         for current_input in self._inputs:
@@ -292,6 +324,7 @@ class Evaluator:
                 function_to_run=self._function_to_run,
                 function_to_evolve=self._function_to_evolve,
                 inputs=current_input,  # Changed order to match PhysicsSandbox
+                params = self._params,
                 timeout_seconds=self._timeout_seconds,
                 **kwargs
             )
@@ -299,14 +332,15 @@ class Evaluator:
             print('program',program)
             print(runs_ok)
             # assert 0 
-           
+        
             
             if (runs_ok and not _calls_ancestor(program, self._function_to_evolve)
                 and test_output is not None):
-                if not isinstance(test_output, (int, float)):
+                if not isinstance(test_output, (int, float,tuple)):
                     raise ValueError('@function.run did not return an int/float score.')
                 # Convert array to tuple for use as dictionary key
-                scores_per_test[tuple(current_input)] = test_output
+                scores_per_test[tuple(current_input)] = test_output[0]
+                params_per_test = test_output[1]
         
         evaluate_time = time.time() - evaluate_time  # Calculate duration
         if scores_per_test:
@@ -314,6 +348,7 @@ class Evaluator:
                 new_function,
                 island_id,
                 scores_per_test,
+                params_per_test, 
                 **kwargs,
                 # evaluate_time=evaluate_time  # Pass timing info
             )

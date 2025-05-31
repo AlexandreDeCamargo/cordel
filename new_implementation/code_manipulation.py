@@ -27,6 +27,8 @@ import dataclasses
 import io
 import tokenize
 
+import sys
+
 from absl import logging
 
 
@@ -176,6 +178,7 @@ class ProgramVisitor(ast.NodeVisitor):
                     body_start_line = function_end_line
             body_lines = self._codelines[body_start_line:function_end_line] # New line
             body = '\n'.join('    ' + line.lstrip() for line in body_lines if line.strip()) # New line 
+            # print('body',body)
             # These two new lines fixed the warning problems using 4 identation. 
             
             self._functions.append(Function(
@@ -257,6 +260,8 @@ def text_to_program(text: str) -> Program:
   except Exception as e:
     # print('text_2',text)
     logging.warning('Failed parsing %s', text)
+    sys.exit(1)
+    
     # assert 0 
     # raise e
 # def text_to_program(text: str) -> Program:
