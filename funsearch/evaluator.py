@@ -8,8 +8,8 @@ from typing import Any
 
 import numpy as np
 
-import code_manipulation
-import programs_database
+from funsearch import code_manipulation
+from funsearch import programs_database
 
 
 # ---------------------------------------------------------------------------
@@ -202,6 +202,15 @@ class Sandbox:
 
             run_func = namespace[function_to_run]
             evolve_func = namespace[function_to_evolve]
+
+            # Attempt Numba JIT on the evolved function (CPU only, works on Mac).
+            # nopython=True gives maximum speedup; falls back silently if the
+            # generated code uses constructs Numba doesn't support.
+            try:
+                import numba as _numba
+                evolve_func = _numba.jit(nopython=True, cache=False)(evolve_func)
+            except Exception:
+                pass
 
             # Support two calling conventions:
             #   • simple:  inputs is a 1-D array → run_func(evolve_func, distances)

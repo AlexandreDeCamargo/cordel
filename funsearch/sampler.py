@@ -7,8 +7,8 @@ from collections.abc import Collection, Sequence
 
 import numpy as np
 
-import evaluator as evaluator_lib
-import programs_database
+from funsearch import evaluator as evaluator_lib
+from funsearch import programs_database
 
 
 # ---------------------------------------------------------------------------

@@ -1,0 +1,25 @@
+[build-system]
+requires = ["setuptools>=61"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "funsearch"
+version = "0.1.0"
+description = "FunSearch: LLM-guided evolutionary symbolic regression"
+readme = "README.md"
+requires-python = ">=3.11"
+dependencies = [
+    "numpy",
+    "scipy",
+    "pyscf",
+]
+
+[project.optional-dependencies]
+vllm = ["vllm"]
+
+[project.scripts]
+funsearch = "funsearch.funsearch:cli"
+
+[tool.setuptools.packages.find]
+where   = ["."]
+include = ["funsearch*"]
