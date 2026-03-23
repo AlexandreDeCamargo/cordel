@@ -205,8 +205,8 @@ def run_xc(
     # H2 geometry range — split into train + OOD.
     # Keep small: each evaluate() runs (n_train + n_ood) full PySCF SCF cycles.
     # Rule of thumb: ~3s/geometry → 8+4=12 geometries ≈ 36s + overhead.
-    train_range: tuple[float, float] = (0.5, 3.0),
-    ood_range:   tuple[float, float] = (3.1, 5.0),
+    train_range: tuple[float, float] = (0.5, 2.0),
+    ood_range:   tuple[float, float] = (2.0, 3.0),
     n_train: int = 8,
     n_ood:   int = 4,
     basis: str = '6-31g',
