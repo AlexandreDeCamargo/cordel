@@ -203,32 +203,10 @@ class Sandbox:
             run_func = namespace[function_to_run]
             evolve_func = namespace[function_to_evolve]
 
-            # Attempt Numba JIT on the evolved function (CPU only, works on Mac).
-            # nopython=True gives maximum speedup; falls back silently if the
-            # generated code uses constructs Numba doesn't support.
-            try:
-                import numba as _numba
-                evolve_func = _numba.jit(nopython=True, cache=False)(evolve_func)
-            except Exception:
-                pass
-
-            # Support two calling conventions:
-            #   • simple:  inputs is a 1-D array → run_func(evolve_func, distances)
-            #   • extended: inputs is a tuple/list of arrays → run_func(evolve_func, *inputs)
-            #     Used to inject opaque data (e.g. target values) without putting
-            #     it in the spec source where the LLM could read it.
             if isinstance(inputs, (tuple, list)):
-                # Clip only numpy-array elements; pass others (e.g. target array)
-                # without clipping so their values are not distorted.
-                clipped = tuple(
-                    np.clip(x, 0.2, 5.0) if (isinstance(x, np.ndarray) and i == 0)
-                    else x
-                    for i, x in enumerate(inputs)
-                )
-                raw = run_func(evolve_func, *clipped)
+                raw = run_func(evolve_func, *inputs)
             else:
-                distances = np.clip(inputs, 0.2, 5.0)
-                raw = run_func(evolve_func, distances)
+                raw = run_func(evolve_func, inputs)
 
             # evaluate() may return a plain score OR a (score, metadata) tuple.
             # The metadata dict lets the spec pass extra information back to the
@@ -301,15 +279,13 @@ class Evaluator:
                 timeout_seconds=self._timeout_seconds,
             )
             if ok and output is not None and not _calls_ancestor(program, self._function_to_evolve):
-                # Use the index as the key — works for both simple arrays and
-                # tuple inputs (where numpy arrays are not hashable).
                 scores_per_test[i] = output
                 if meta:
-                    result_metadata = meta  # keep metadata from last successful run
+                    result_metadata = meta
 
         if scores_per_test:
-            # If evaluate() returned optimised parameter defaults, embed them
-            # in the function signature so the LLM sees them in future prompts.
+            # Embed optimised params in the function signature so the LLM
+            # sees them in future prompts.
             if 'default_args' in result_metadata:
                 new_function.args = result_metadata['default_args']
 

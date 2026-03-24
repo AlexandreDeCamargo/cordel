@@ -120,26 +120,25 @@ def precompute_h2_reference(
     basis: str = '6-31g',
     grid_level: int = 3,
 ) -> dict:
-    """Precompute H2 reference data for XC functional discovery.
+    """Precompute H2 FCI reference energies and densities.
 
     Runs once before FunSearch starts.  Returns a dict with:
       bond_lengths  – H-H distances used (Å)
-      e_ref         – FCI total energies (Ha) — honest scoring target
-      rho_ref       – electron density on LDA quadrature grid per geometry
+      e_ref         – FCI total energies (Ha)
+      rho_ref       – FCI electron density on DFT quadrature grid per geometry
       w_ref         – quadrature weights per geometry
-      exc_ref       – LDA XC energy density per geometry  (cheap param fitting)
+      basis         – basis set string
     """
-    from pyscf import cc, dft, fci, gto, scf
+    from pyscf import dft, fci, gto, scf
     from pyscf.dft import numint as dft_numint
 
     if bond_lengths_ang is None:
-        # Training range: 0.5 – 3.5 Å  (15 points)
         bond_lengths_ang = np.linspace(0.5, 3.5, 15).tolist()
 
-    print(f'Precomputing H2 reference data at {len(bond_lengths_ang)} geometries '
-          f'({basis}, FCI)...')
+    print(f'Precomputing H2 FCI reference at {len(bond_lengths_ang)} geometries '
+          f'({basis})...')
 
-    e_ref, rho_ref, w_ref, exc_ref = [], [], [], []
+    e_ref, rho_ref, w_ref = [], [], []
 
     for R in bond_lengths_ang:
         mol = gto.M(
@@ -150,32 +149,32 @@ def precompute_h2_reference(
             output='/dev/null',
         )
 
-        # --- FCI reference energy ---
+        # --- FCI energy + FCI 1-RDM ---
         mf_hf = scf.RHF(mol)
         mf_hf.verbose = 0
         mf_hf.kernel()
+
         ci       = fci.FCI(mol, mf_hf.mo_coeff)
         ci.verbose = 0
-        e_fci, _ = ci.kernel()
+        e_fci, civec = ci.kernel()
         e_ref.append(float(e_fci))
 
-        # --- LDA density + XC for cheap grid fitting in evaluate() ---
-        mf_lda           = dft.RKS(mol)
-        mf_lda.xc        = 'lda,vwn'
-        mf_lda.grids.level = grid_level
-        mf_lda.verbose   = 0
-        mf_lda.kernel()
+        # FCI 1-RDM in MO basis → AO basis
+        norb  = mf_hf.mo_coeff.shape[1]
+        nelec = mol.nelec
+        rdm1_mo = fci.direct_spin0.make_rdm1(civec, norb, nelec)
+        rdm1_ao = mf_hf.mo_coeff @ rdm1_mo @ mf_hf.mo_coeff.T
 
-        dm      = mf_lda.make_rdm1()
-        grids   = mf_lda.grids
+        # Evaluate FCI density on a DFT quadrature grid
+        grids = dft.gen_grid.Grids(mol)
+        grids.level = grid_level
+        grids.build()
+
         ao_vals = dft_numint.eval_ao(mol, grids.coords)
-        rho     = dft_numint.eval_rho(mol, ao_vals, dm)
+        rho_fci = dft_numint.eval_rho(mol, ao_vals, rdm1_ao)
 
-        exc_lda, _, _, _ = dft.libxc.eval_xc('lda,vwn', rho)
-
-        rho_ref.append(rho)
+        rho_ref.append(rho_fci)
         w_ref.append(np.asarray(grids.weights, dtype=float))
-        exc_ref.append(np.asarray(exc_lda,     dtype=float))
 
         print(f'  R={R:.3f} Å  →  E_FCI={e_fci:.6f} Ha')
 
@@ -184,7 +183,7 @@ def precompute_h2_reference(
         'e_ref':        e_ref,
         'rho_ref':      rho_ref,
         'w_ref':        w_ref,
-        'exc_ref':      exc_ref,
+        'basis':        basis,
     }
 
 
@@ -234,10 +233,10 @@ def run_xc(
     ]
     config = config_lib.Config()
 
-    # PySCF SCF per geometry is expensive — each evaluate() call runs
-    # n_train + n_ood SCF calculations.  Increase timeout accordingly.
-    # Rule of thumb: ~3s per geometry + 5s overhead.
-    scf_timeout = int((n_train + n_ood) * 3 + 10)
+    # Param optimisation runs full SCF at every geometry per Nelder-Mead step.
+    # ~3s/geometry × 12 geometries × 400 iterations ≈ 4 hours per candidate.
+    # Set timeout high enough to not kill legitimate optimisation runs.
+    scf_timeout = 6 * 3600  # 6 hours
 
     main(
         specification=specification,
