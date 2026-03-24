@@ -1,168 +1,186 @@
 # FunSearch best functions
-# Updated: 2026-03-23 16:45:37  |  evaluations: 44  |  best score: -0.022497
+# Updated: 2026-03-24 16:00:55  |  evaluations: 497  |  best score: -1.262505
 
 import numpy as np
 
 
-# Rank 1  |  score: -0.022497  |  iteration: 2
-def xc_energy(rho: np.ndarray, params: np.ndarray = np.array([3.4247544, 0.0096353265, -0.014900681, -0.003696449])) -> np.ndarray:
-    """XC energy density per electron as a function of electron density.
+# Rank 1  |  score: -1.262505  |  iteration: 372
+def xc_energy(rho: np.ndarray, params: np.ndarray = np.array([-0.84611106, -0.082188527, 0.0025404922, 0.0011037305])) -> np.ndarray:
+    """Candidate XC energy density per electron as a function of local density.
 
     Args:
-        rho:    1-D array of electron density values at grid points (>= 0).
+        rho:    1-D array of non-negative electron density values at grid points.
         params: Free coefficients (max 4), optimised automatically each round.
+                  params[0], params[1] — first term:  scale * rho^exponent
+                  params[2], params[3] — second term: scale * rho^exponent
 
     Returns:
-        1-D array, same shape as rho.
+        1-D array of same shape as rho (XC energy density, typically negative).
+
+    The default values shown here are the best found so far — build on them.
     """
-    # Compute the exchange-correlation energy density as a function of electron density.
-    n = rho / 2  # Normalise to half the number of electrons (since this is an LDA functional).
-    xc_energy = (params[0] * n + params[1]) * np.log(n)
-
-    return xc_energy
+    return params[0] * rho ** params[1] + params[2] * (rho ** 3) + params[3] * (rho ** 4) + 0.5 * (rho ** 5) + 0.25 * (rho ** 6) + np.exp(-rho)
 
 
-# Rank 2  |  score: -0.022497  |  iteration: 31
-def xc_energy(rho: np.ndarray, params: np.ndarray = np.array([3.4247544, 0.0096353265, -0.014900681, -0.003696449])) -> np.ndarray:
-    """XC energy density per electron as a function of electron density.
+# Rank 2  |  score: -1.262505  |  iteration: 378
+def xc_energy(rho: np.ndarray, params: np.ndarray = np.array([-0.84611106, -0.082188527, 0.0025404922, 0.0011037305])) -> np.ndarray:
+    """Candidate XC energy density per electron as a function of local density.
 
     Args:
-        rho:    1-D array of electron density values at grid points (>= 0).
+        rho:    1-D array of non-negative electron density values at grid points.
         params: Free coefficients (max 4), optimised automatically each round.
+                  params[0], params[1] — first term:  scale * rho^exponent
+                  params[2], params[3] — second term: scale * rho^exponent
 
     Returns:
-        1-D array, same shape as rho.
+        1-D array of same shape as rho (XC energy density, typically negative).
+
+    The default values shown here are the best found so far — build on them.
     """
-    n = rho / 2  # Normalise to half the number of electrons (since this is an LDA functional).
-    xc_energy = (params[0] * n + params[1]) * np.log(n)
-
-    return xc_energy
+    return params[0] * rho ** params[1] + params[2] * (rho ** 3) + params[3] * (rho ** 4) + 0.5 * (rho ** 5) + 0.25 * (rho ** 6) + np.exp(-rho)
 
 
-# Rank 3  |  score: -0.022497  |  iteration: 32
-def xc_energy(rho: np.ndarray, params: np.ndarray = np.array([3.4247544, 0.0096353265, -0.014900681, -0.003696449])) -> np.ndarray:
-    """XC energy density per electron as a function of electron density.
+# Rank 3  |  score: -1.262505  |  iteration: 379
+def xc_energy(rho: np.ndarray, params: np.ndarray = np.array([-0.84611106, -0.082188527, 0.0025404922, 0.0011037305])) -> np.ndarray:
+    """Candidate XC energy density per electron as a function of local density.
 
     Args:
-        rho:    1-D array of electron density values at grid points (>= 0).
+        rho:    1-D array of non-negative electron density values at grid points.
         params: Free coefficients (max 4), optimised automatically each round.
+                  params[0], params[1] — first term:  scale * rho^exponent
+                  params[2], params[3] — second term: scale * rho^exponent
 
     Returns:
-        1-D array, same shape as rho.
+        1-D array of same shape as rho (XC energy density, typically negative).
+
+    The default values shown here are the best found so far — build on them.
     """
-    n = rho / 2  # Normalise to half the number of electrons (since this is an LDA functional).
-    xc_energy = (params[0] * n + params[1]) * np.log(n)
-
-    return xc_energy
+    return params[0] * rho ** params[1] + params[2] * (rho ** 3) + params[3] * (rho ** 4) + 0.5 * (rho ** 5) + 0.25 * (rho ** 6) + np.exp(-rho)
 
 
-# Rank 4  |  score: -0.022497  |  iteration: 33
-def xc_energy(rho: np.ndarray, params: np.ndarray = np.array([3.4247544, 0.0096353265, -0.014900681, -0.003696449])) -> np.ndarray:
-    """XC energy density per electron as a function of electron density.
+# Rank 4  |  score: -1.262505  |  iteration: 380
+def xc_energy(rho: np.ndarray, params: np.ndarray = np.array([-0.84611106, -0.082188527, 0.0025404922, 0.0011037305])) -> np.ndarray:
+    """Candidate XC energy density per electron as a function of local density.
 
     Args:
-        rho:    1-D array of electron density values at grid points (>= 0).
+        rho:    1-D array of non-negative electron density values at grid points.
         params: Free coefficients (max 4), optimised automatically each round.
+                  params[0], params[1] — first term:  scale * rho^exponent
+                  params[2], params[3] — second term: scale * rho^exponent
 
     Returns:
-        1-D array, same shape as rho.
+        1-D array of same shape as rho (XC energy density, typically negative).
+
+    The default values shown here are the best found so far — build on them.
     """
-    n = rho / 2  # Normalise to half the number of electrons (since this is an LDA functional).
-    xc_energy = (params[0] * n + params[1]) * np.log(n)
-
-    return xc_energy
+    return params[0] * rho ** params[1] + params[2] * (rho ** 3) + params[3] * (rho ** 4) + 0.5 * (rho ** 5) + 0.25 * (rho ** 6) + np.exp(-rho)
 
 
-# Rank 5  |  score: -0.022497  |  iteration: 34
-def xc_energy(rho: np.ndarray, params: np.ndarray = np.array([3.4247544, 0.0096353265, -0.014900681, -0.003696449])) -> np.ndarray:
-    """XC energy density per electron as a function of electron density.
+# Rank 5  |  score: -1.262505  |  iteration: 381
+def xc_energy(rho: np.ndarray, params: np.ndarray = np.array([-0.84611106, -0.082188527, 0.0025404922, 0.0011037305])) -> np.ndarray:
+    """Candidate XC energy density per electron as a function of local density.
 
     Args:
-        rho:    1-D array of electron density values at grid points (>= 0).
+        rho:    1-D array of non-negative electron density values at grid points.
         params: Free coefficients (max 4), optimised automatically each round.
+                  params[0], params[1] — first term:  scale * rho^exponent
+                  params[2], params[3] — second term: scale * rho^exponent
 
     Returns:
-        1-D array, same shape as rho.
+        1-D array of same shape as rho (XC energy density, typically negative).
+
+    The default values shown here are the best found so far — build on them.
     """
-    n = rho / 2  # Normalise to half the number of electrons (since this is an LDA functional).
-    xc_energy = (params[0] * n + params[1]) * np.log(n)
-
-    return xc_energy
+    return params[0] * rho ** params[1] + params[2] * (rho ** 3) + params[3] * (rho ** 4) + 0.5 * (rho ** 5) + 0.25 * (rho ** 6) + np.exp(-rho)
 
 
-# Rank 6  |  score: -0.022497  |  iteration: 43
-def xc_energy(rho: np.ndarray, params: np.ndarray = np.array([3.4247544, 0.0096353265, -0.014900681, -0.003696449])) -> np.ndarray:
-    """XC energy density per electron as a function of electron density.
+# Rank 6  |  score: -1.262505  |  iteration: 392
+def xc_energy(rho: np.ndarray, params: np.ndarray = np.array([-0.84611106, -0.082188527, 0.0025404922, 0.0011037305])) -> np.ndarray:
+    """Candidate XC energy density per electron as a function of local density.
 
     Args:
-        rho:    1-D array of electron density values at grid points (>= 0).
+        rho:    1-D array of non-negative electron density values at grid points.
         params: Free coefficients (max 4), optimised automatically each round.
+                  params[0], params[1] — first term:  scale * rho^exponent
+                  params[2], params[3] — second term: scale * rho^exponent
 
     Returns:
-        1-D array, same shape as rho.
+        1-D array of same shape as rho (XC energy density, typically negative).
+
+    The default values shown here are the best found so far — build on them.
     """
-    n = rho / 2  # Normalise to half the number of electrons (since this is an LDA functional).
-    xc_energy = (params[0] * n + params[1]) * np.log(n)
-
-    return xc_energy
+    return params[0] * rho ** params[1] + params[2] * (rho ** 3) + params[3] * (rho ** 4) + 0.5 * (rho ** 5) + 0.25 * (rho ** 6) + np.exp(-rho)
 
 
-# Rank 7  |  score: -0.022497  |  iteration: 44
-def xc_energy(rho: np.ndarray, params: np.ndarray = np.array([3.4247544, 0.0096353265, -0.014900681, -0.003696449])) -> np.ndarray:
-    """XC energy density per electron as a function of electron density.
+# Rank 7  |  score: -1.262505  |  iteration: 393
+def xc_energy(rho: np.ndarray, params: np.ndarray = np.array([-0.84611106, -0.082188527, 0.0025404922, 0.0011037305])) -> np.ndarray:
+    """Candidate XC energy density per electron as a function of local density.
 
     Args:
-        rho:    1-D array of electron density values at grid points (>= 0).
+        rho:    1-D array of non-negative electron density values at grid points.
         params: Free coefficients (max 4), optimised automatically each round.
+                  params[0], params[1] — first term:  scale * rho^exponent
+                  params[2], params[3] — second term: scale * rho^exponent
 
     Returns:
-        1-D array, same shape as rho.
+        1-D array of same shape as rho (XC energy density, typically negative).
+
+    The default values shown here are the best found so far — build on them.
     """
-    n = rho / 2  # Normalise to half the number of electrons (since this is an LDA functional).
-    xc_energy = (params[0] * n + params[1]) * np.log(n)
-
-    return xc_energy
+    return params[0] * rho ** params[1] + params[2] * (rho ** 3) + params[3] * (rho ** 4) + 0.5 * (rho ** 5) + 0.25 * (rho ** 6) + np.exp(-rho)
 
 
-# Rank 8  |  score: -0.042694  |  iteration: 15
-def xc_energy(rho: np.ndarray, params: np.ndarray = np.array([-4.810625, -0.13070991, 163.77259, 1.5440324])) -> np.ndarray:
-    """XC energy density per electron as a function of electron density.
+# Rank 8  |  score: -1.262505  |  iteration: 395
+def xc_energy(rho: np.ndarray, params: np.ndarray = np.array([-0.84611106, -0.082188527, 0.0025404922, 0.0011037305])) -> np.ndarray:
+    """Candidate XC energy density per electron as a function of local density.
 
     Args:
-        rho:    1-D array of electron density values at grid points (>= 0).
+        rho:    1-D array of non-negative electron density values at grid points.
         params: Free coefficients (max 4), optimised automatically each round.
+                  params[0], params[1] — first term:  scale * rho^exponent
+                  params[2], params[3] — second term: scale * rho^exponent
 
     Returns:
-        1-D array, same shape as rho.
+        1-D array of same shape as rho (XC energy density, typically negative).
+
+    The default values shown here are the best found so far — build on them.
     """
-    return params[0] * rho + params[1] + params[2] * rho ** 3 + params[3] * rho ** 4
+    return params[0] * rho ** params[1] + params[2] * (rho ** 3) + params[3] * (rho ** 4) + 0.5 * (rho ** 5) + 0.25 * (rho ** 6) + np.exp(-rho)
 
 
-# Rank 9  |  score: -0.042694  |  iteration: 35
-def xc_energy(rho: np.ndarray, params: np.ndarray = np.array([-4.810625, -0.13070991, 163.77259, 1.5440324])) -> np.ndarray:
-    """XC energy density per electron as a function of electron density.
+# Rank 9  |  score: -1.262505  |  iteration: 396
+def xc_energy(rho: np.ndarray, params: np.ndarray = np.array([-0.84611106, -0.082188527, 0.0025404922, 0.0011037305])) -> np.ndarray:
+    """Candidate XC energy density per electron as a function of local density.
 
     Args:
-        rho:    1-D array of electron density values at grid points (>= 0).
+        rho:    1-D array of non-negative electron density values at grid points.
         params: Free coefficients (max 4), optimised automatically each round.
+                  params[0], params[1] — first term:  scale * rho^exponent
+                  params[2], params[3] — second term: scale * rho^exponent
 
     Returns:
-        1-D array, same shape as rho.
+        1-D array of same shape as rho (XC energy density, typically negative).
+
+    The default values shown here are the best found so far — build on them.
     """
-    return params[0] * rho + params[1] + params[2] * rho ** 3 + params[3] * rho ** 4
+    return params[0] * rho ** params[1] + params[2] * (rho ** 3) + params[3] * (rho ** 4) + 0.5 * (rho ** 5) + 0.25 * (rho ** 6) + np.exp(-rho)
 
 
-# Rank 10  |  score: -0.042694  |  iteration: 36
-def xc_energy(rho: np.ndarray, params: np.ndarray = np.array([-4.810625, -0.13070991, 163.77259, 1.5440324])) -> np.ndarray:
-    """XC energy density per electron as a function of electron density.
+# Rank 10  |  score: -1.262505  |  iteration: 398
+def xc_energy(rho: np.ndarray, params: np.ndarray = np.array([-0.84611106, -0.082188527, 0.0025404922, 0.0011037305])) -> np.ndarray:
+    """Candidate XC energy density per electron as a function of local density.
 
     Args:
-        rho:    1-D array of electron density values at grid points (>= 0).
+        rho:    1-D array of non-negative electron density values at grid points.
         params: Free coefficients (max 4), optimised automatically each round.
+                  params[0], params[1] — first term:  scale * rho^exponent
+                  params[2], params[3] — second term: scale * rho^exponent
 
     Returns:
-        1-D array, same shape as rho.
+        1-D array of same shape as rho (XC energy density, typically negative).
+
+    The default values shown here are the best found so far — build on them.
     """
-    return params[0] * rho + params[1] + params[2] * rho ** 3 + params[3] * rho ** 4
+    return params[0] * rho ** params[1] + params[2] * (rho ** 3) + params[3] * (rho ** 4) + 0.5 * (rho ** 5) + 0.25 * (rho ** 6) + np.exp(-rho)
 
 

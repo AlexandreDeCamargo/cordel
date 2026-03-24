@@ -84,7 +84,7 @@ def _run_scf(xc_func, params, bond_lengths, basis, rho_ref_list, w_ref_list):
             if not np.isfinite(e_dft):
                 n_fail += 1
                 if n_fail >= 3:
-                    break  # functional is broken, stop wasting time
+                    break  
                 continue
 
             energies.append(float(e_dft))
