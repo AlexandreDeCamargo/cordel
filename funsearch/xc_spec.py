@@ -171,25 +171,13 @@ def evaluate(xc_func, data: dict) -> tuple:
     if loss0 >= 1e10:
         return -float('inf'), {}
 
-    # Build an initial simplex with large perturbations.
-    # For params near zero (p[2], p[3]), use an absolute step.
-    n = len(p0)
-    simplex = np.empty((n + 1, n))
-    simplex[0] = p0
-    for i in range(n):
-        vertex = p0.copy()
-        step = 0.5 * abs(vertex[i]) if abs(vertex[i]) > 0.05 else 0.5
-        vertex[i] += step
-        simplex[i + 1] = vertex
 
     opt = minimize(
         loss, p0, method='Nelder-Mead',
         options={
-            'maxiter': 400,
-            'xatol': 1e-4,
-            'fatol': 1e-4,
-            'adaptive': True,
-            'initial_simplex': simplex,
+            'maxiter': 30,
+            'xatol': 1e-2,
+            'fatol': 1e-2,
         },
     )
     params_opt = np.clip(opt.x, -50.0, 50.0)
