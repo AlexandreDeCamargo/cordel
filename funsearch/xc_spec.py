@@ -38,6 +38,8 @@ def _run_scf(xc_func, params, bond_lengths, basis, rho_ref_list, w_ref_list):
 
             exc = np.asarray(xc_func(rho_safe, params), dtype=float)
             exc = np.where(np.isfinite(exc), exc, 0.0)
+            # XC energy density must be negative (physical constraint).
+            exc = -np.abs(exc)
 
             vxc_tuple = (None, None, None, None)
             if deriv >= 1:
@@ -150,9 +152,9 @@ def evaluate(xc_func, data: dict) -> tuple:
             if len(p0) < MAX_NPARAMS:
                 p0 = np.pad(p0, (0, MAX_NPARAMS - len(p0)))
         except Exception:
-            p0 = np.array([-0.738, 0.333, 0.0, 0.0])
+            p0 = np.array([-0.738, 0.333, -0.01, 0.005])
     else:
-        p0 = np.array([-0.738, 0.333, 0.0, 0.0])
+        p0 = np.array([-0.738, 0.333, -0.01, 0.005])
 
     p0 = np.clip(p0, -50.0, 50.0)
 
@@ -211,19 +213,32 @@ def evaluate(xc_func, data: dict) -> tuple:
 @funsearch.evolve
 def xc_energy(
     rho: np.ndarray,
-    params: np.ndarray = np.array([-0.738, 0.333, 0.0, 0.0]),
+    params: np.ndarray = np.array([-0.738, 0.333, -0.01, 0.005]),
 ) -> np.ndarray:
-    """Candidate XC energy density per electron as a function of local density.
+    """Candidate exchange-correlation energy density as a function of density.
 
     Args:
         rho:    1-D array of non-negative electron density values at grid points.
         params: Free coefficients (max 4), optimised automatically each round.
-                  params[0], params[1] — first term:  scale * rho^exponent
-                  params[2], params[3] — second term: scale * rho^exponent
 
     Returns:
-        1-D array of same shape as rho (XC energy density, typically negative).
+        1-D array of same shape as rho.
+        The absolute value is taken and sign forced negative externally,
+        so focus on the magnitude — larger magnitude = stronger XC effect.
+
+    Physical guidance:
+        - The Dirac exchange scales as rho^(1/3).
+        - Correlation corrections often use log(rho) or rho^small_power.
+        - Use intermediate variables, np.where, np.log, np.exp, etc.
+        - Combine multiple terms for flexibility.
 
     The default values shown here are the best found so far — build on them.
     """
-    return params[0] * rho ** params[1]
+    # Exchange-like term (dominant, scales as rho^1/3)
+    exchange = params[0] * rho ** params[1]
+    # Correlation-like correction
+    rho_safe = np.maximum(rho, 1e-30)
+    correlation = params[2] * rho * np.log(rho_safe) + params[3] * rho
+    # Combine
+    exc = exchange + correlation
+    return exc
