@@ -35,15 +35,14 @@ class ProgressLogger:
         self._best_score = -float('inf')
         self._all_results: list[tuple[float, str, int]] = []  # (score, func_str, iter)
         self._start_time = time.time()
+        self._stamp = datetime.now().strftime('%Y%m%d_%H%M%S')
 
         if save_dir:
             os.makedirs(save_dir, exist_ok=True)
-            self._log_path = os.path.join(save_dir, 'evaluations.jsonl')
-            self._summary_path = os.path.join(save_dir, 'best_functions.py')
-            # Reset files for a fresh run.
-            open(self._log_path, 'w').close()
+            self._log_path = os.path.join(save_dir, f'evaluations_{self._stamp}.jsonl')
+            self._summary_path = os.path.join(save_dir, f'best_functions_{self._stamp}.py')
             with open(self._summary_path, 'w') as f:
-                f.write(f'# FunSearch — started {datetime.now().strftime("%Y-%m-%d %H:%M:%S")}\n\n')
+                f.write(f'# FunSearch — started {self._stamp}\n\n')
 
     # ------------------------------------------------------------------
     # Public API

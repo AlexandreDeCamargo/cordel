@@ -1,7 +1,11 @@
 """FunSearch pipeline entry point."""
 import argparse
+import dataclasses
+import json
 import os
+import time
 from collections.abc import Sequence
+from datetime import datetime
 from typing import Any
 
 import numpy as np
@@ -25,6 +29,16 @@ def _extract_function_names(specification: str) -> tuple[str, str]:
         raise ValueError(
             f'Expected exactly 1 @funsearch.run decorated function, found {len(run)}.')
     return evolve[0], run[0]
+
+
+def _save_run_config(save_dir: str, stamp: str, **kwargs) -> str:
+    """Save run configuration as a timestamped JSON file."""
+    os.makedirs(save_dir, exist_ok=True)
+    path = os.path.join(save_dir, f'run_config_{stamp}.json')
+    with open(path, 'w') as f:
+        json.dump(kwargs, f, indent=2, default=str)
+    print(f'Run config saved to: {path}')
+    return path
 
 
 def main(
@@ -67,6 +81,25 @@ def main(
         )
         for _ in range(config.num_evaluators)
     ]
+
+    if save_dir:
+        _save_run_config(
+            save_dir,
+            stamp=log._stamp,
+            timestamp=datetime.now().isoformat(),
+            backend=backend,
+            model=llm_model,
+            temperature=temperature,
+            max_tokens=max_tokens,
+            max_samples=max_samples,
+            target_score=target_score,
+            tensor_parallel_size=tensor_parallel_size,
+            reasoning_effort=reasoning_effort,
+            max_model_len=max_model_len,
+            gpu_memory_utilization=gpu_memory_utilization,
+            timeout_seconds=timeout_seconds,
+            config=dataclasses.asdict(config),
+        )
 
     # Evaluate and register the seed implementation.
     print('Evaluating seed function...')
@@ -111,8 +144,9 @@ def main(
 
     if save_dir:
         print(f'\nResults saved to: {os.path.abspath(save_dir)}/')
-        print(f'  evaluations.jsonl  — full log (one JSON per line)')
-        print(f'  best_functions.py  — top-{log._top_k} functions')
+        print(f'  run_config_{log._stamp}.json  — run configuration')
+        print(f'  evaluations_{log._stamp}.jsonl  — full log')
+        print(f'  best_functions_{log._stamp}.py  — top-{log._top_k} functions')
 
 
 def precompute_h2_reference(
@@ -201,13 +235,8 @@ def run_xc(
     max_model_len: int = 4096,
     gpu_memory_utilization: float = 0.90,
     save_dir: str | None = 'results_xc',
-    # H2 geometry range — split into train + OOD.
-    # Keep small: each evaluate() runs (n_train + n_ood) full PySCF SCF cycles.
-    # Rule of thumb: ~3s/geometry → 8+4=12 geometries ≈ 36s + overhead.
-    train_range: tuple[float, float] = (0.5, 2.0),
-    ood_range:   tuple[float, float] = (2.0, 3.0),
-    n_train: int = 8,
-    n_ood:   int = 4,
+    geom_range: tuple[float, float] = (0.5, 2.0),
+    n_geom: int = 50,
     basis: str = '6-31g',
 ) -> None:
     """Run FunSearch to discover an XC functional on H2 dissociation data."""
@@ -218,25 +247,24 @@ def run_xc(
         specification = f.read()
 
     # Pre-compute reference data (runs once, outside the FunSearch loop)
-    train_lengths = np.linspace(*train_range, n_train).tolist()
-    ood_lengths   = np.linspace(*ood_range,   n_ood).tolist()
-
-    data_train = precompute_h2_reference(train_lengths, basis=basis)
-    data_ood   = precompute_h2_reference(ood_lengths,   basis=basis)
-
-    # Each element of inputs is one test case.
-    # Passing dicts inside single-element tuples so the sandbox unpacks them
-    # correctly via run_func(evolve_func, data_dict) without any clipping.
-    inputs = [
-        (data_train,),   # in-distribution
-        (data_ood,),     # OOD — extrapolation to larger bond lengths
-    ]
+    bond_lengths = np.linspace(*geom_range, n_geom).tolist()
+    data = precompute_h2_reference(bond_lengths, basis=basis)
+    inputs = [(data,)]
     config = config_lib.Config()
 
-    # Param optimisation runs full SCF at every geometry per Nelder-Mead step.
-    # ~3s/geometry × 12 geometries × 400 iterations ≈ 4 hours per candidate.
-    # Set timeout high enough to not kill legitimate optimisation runs.
-    scf_timeout = 6 * 3600  # 6 hours
+    # Save XC-specific settings alongside the main config
+    if save_dir:
+        xc_config_path = os.path.join(save_dir, 'xc_settings.json')
+        os.makedirs(save_dir, exist_ok=True)
+        with open(xc_config_path, 'w') as f:
+            json.dump({
+                'geom_range': list(geom_range),
+                'n_geom': n_geom,
+                'basis': basis,
+                'bond_lengths': bond_lengths,
+            }, f, indent=2)
+
+    scf_timeout = 6 * 3600
 
     main(
         specification=specification,

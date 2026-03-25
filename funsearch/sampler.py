@@ -71,15 +71,12 @@ class CodeLlamaLLM(LLM):
     """
 
     _SYSTEM_PROMPT = (
-        "You are a Python code completion assistant. "
-        "You will receive Python code that ends with an incomplete function. "
-        "Complete ONLY the body of that last function. "
-        "Output ONLY the indented body lines (4-space indent). "
-        "Do NOT repeat the def line or the docstring. "
-        "Do NOT include markdown fences, explanations, or any extra text. "
-        "Return only valid Python statements."
+    "You are an expert in density functional theory. "
+    "You will be shown a Python program ending with an incomplete XC functional. "
+    "Write ONLY the body of that last function, indented with 4 spaces. "
+    "Use power laws like rho**(1/3), logarithms, and exponentials. "
+    "The Slater exchange goes as -C * rho**(1/3)."
     )
-
     def __init__(
         self,
         samples_per_prompt: int,
