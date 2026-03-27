@@ -13,23 +13,29 @@ class ProgressLogger:
         [ 3 | 12.4s] score=-0.000000  *** NEW BEST ***
                      return 4 * epsilon * ((sigma / r)**12 - (sigma / r)**6)
 
-    Disk output (inside `save_dir`):
+    Disk output (inside `save_dir/run_<timestamp>/`):
+        config.json         — run configuration (LLM, backend, params, etc.)
         evaluations.jsonl   — one JSON record per line, appended in real-time
         best_functions.py   — top-k functions, rewritten after every evaluation
 
-    The logger receives the *full function string* (def line + docstring + body)
-    from the evaluator so that ``best_functions.py`` always contains a valid,
-    self-contained function definition regardless of the spec's signature.
+    Each run gets its own timestamped subdirectory so multiple runs never
+    overwrite each other.
     """
 
-    def __init__(self, save_dir: str | None = None, top_k: int = 10) -> None:
+    def __init__(
+        self,
+        save_dir: str | None = None,
+        top_k: int = 10,
+        run_config: dict | None = None,
+    ) -> None:
         """
         Args:
-            save_dir: Directory for output files.  Created if it does not exist.
-                      Pass None to skip saving.
+            save_dir: Base directory for output.  A timestamped subdirectory
+                      is created under it for each run.  Pass None to skip saving.
             top_k: How many top functions to keep in best_functions.py.
+            run_config: Dict of run parameters (LLM model, backend, etc.)
+                        saved as config.json.
         """
-        self._save_dir = save_dir
         self._top_k = top_k
         self._iteration = 0
         self._best_score = -float('inf')
@@ -38,11 +44,22 @@ class ProgressLogger:
         self._stamp = datetime.now().strftime('%Y%m%d_%H%M%S')
 
         if save_dir:
+            self._save_dir = save_dir
             os.makedirs(save_dir, exist_ok=True)
             self._log_path = os.path.join(save_dir, f'evaluations_{self._stamp}.jsonl')
             self._summary_path = os.path.join(save_dir, f'best_functions_{self._stamp}.py')
             with open(self._summary_path, 'w') as f:
                 f.write(f'# FunSearch — started {self._stamp}\n\n')
+
+            # Save run configuration
+            if run_config:
+                config_path = os.path.join(self._save_dir, 'config.json')
+                with open(config_path, 'w') as f:
+                    json.dump(run_config, f, indent=2)
+
+            print(f'Results will be saved to: {os.path.abspath(self._save_dir)}/')
+        else:
+            self._save_dir = None
 
     # ------------------------------------------------------------------
     # Public API
@@ -69,7 +86,7 @@ class ProgressLogger:
         body = self._extract_body(func_str)
         self._print(body, score, elapsed, is_new_best)
 
-        if self._save_dir:
+        if self._save_dir is not None:
             self._append_jsonl(func_str, body, score, elapsed, is_new_best)
             self._write_summary()
 

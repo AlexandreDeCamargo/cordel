@@ -268,6 +268,10 @@ class Evaluator:
         new_function, program = _sample_to_program(
             sample, version_generated, self._template, self._function_to_evolve)
 
+        # Skip empty bodies — the LLM sometimes returns nothing useful.
+        if not new_function.body.strip():
+            return
+
         scores_per_test: dict = {}
         result_metadata: dict = {}
         for i, current_input in enumerate(self._inputs):

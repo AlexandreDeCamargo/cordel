@@ -16,6 +16,7 @@ dependencies = [
 
 [project.optional-dependencies]
 vllm = ["vllm"]
+rag = ["pymupdf", "sentence-transformers", "chromadb"]
 
 [project.scripts]
 funsearch = "funsearch.funsearch:cli"

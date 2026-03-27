@@ -8,29 +8,13 @@ from pyscf.dft import libxc, numint as dft_numint
 # ------------------------------------------------------------------ #
 # Best FunSearch functional (from results_xc/best_functions.py)
 # ------------------------------------------------------------------ #
-def xc_energy_funsearch(rho: np.ndarray, params: np.ndarray = np.array([-0.24424253, -0.034134787, -0.023695134, 0.0066635827])) -> np.ndarray:
-    """Candidate exchange-correlation energy density as a function of density.
-
-    Args:
-        rho:    1-D array of non-negative electron density values at grid points.
-        params: Free coefficients (max 4), optimised automatically each round.
-
-    Returns:
-        1-D array of same shape as rho.
-        The absolute value is taken and sign forced negative externally,
-        so focus on the magnitude — larger magnitude = stronger XC effect.
-
-    Physical guidance:
-        - The Dirac exchange scales as rho^(1/3).
-        - Correlation corrections often use log(rho) or rho^small_power.
-        - Use intermediate variables, np.where, np.log, np.exp, etc.
-        - Combine multiple terms for flexibility.
-
-    The default values shown here are the best found so far — build on them.
-    """
+def xc_energy_funsearch(rho: np.ndarray, params: np.ndarray = np.array([-0.37861247, 0.080541517, -0.022943374, 0.0068524891])) -> np.ndarray:
+    """Rank 1 FunSearch XC functional (score: -1.465888)."""
     exchange = params[0] * rho ** params[1]
-    correlation = params[2] * rho * np.log(np.maximum(rho, 1e-30)) + params[3]
-    return exchange + correlation
+    rho_safe = np.maximum(rho, 1e-30)
+    correlation = params[2] * rho * np.log(rho_safe) + params[3] * rho
+    exc = exchange + correlation
+    return exc
 
 
 def make_eval_xc(func, params):

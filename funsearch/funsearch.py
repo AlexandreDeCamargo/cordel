@@ -18,6 +18,65 @@ from funsearch import programs_database
 from funsearch import sampler as sampler_lib
 
 
+# ---------------------------------------------------------------------------
+# Known XC functional forms — seeded into the ProgramsDatabase so the LLM
+# has real physics to build on from the start.
+# Each entry is the BODY of  xc_energy(rho, params) -> np.ndarray
+# ---------------------------------------------------------------------------
+_XC_SEEDS = [
+    # Dirac-Slater exchange (exact for uniform electron gas)
+    """\
+    Cx = 0.7385587663820223
+    return -Cx * rho ** (1.0 / 3.0)
+""",
+    # Full LDA: Dirac exchange + VWN5 correlation
+    """\
+    rho_safe = np.maximum(rho, 1e-30)
+    exchange = -0.7385587663820223 * rho_safe ** (1.0 / 3.0)
+    rs = (3.0 / (4.0 * np.pi * rho_safe)) ** (1.0 / 3.0)
+    x = np.sqrt(rs)
+    A, x0, b, c = 0.0310907, -0.10498, 3.72744, 12.9352
+    Q = np.sqrt(4 * c - b * b)
+    X = x * x + b * x + c
+    X0 = x0 * x0 + b * x0 + c
+    ec = A * (np.log(x * x / X)
+              + 2 * b / Q * np.arctan(Q / (2 * x + b))
+              - b * x0 / X0 * (np.log((x - x0) ** 2 / X)
+                                + 2 * (b + 2 * x0) / Q * np.arctan(Q / (2 * x + b))))
+    return exchange + ec
+""",
+    # Dirac exchange + Gunnarsson-Lundqvist correlation
+    """\
+    rho_safe = np.maximum(rho, 1e-30)
+    exchange = -0.7385587663820223 * rho_safe ** (1.0 / 3.0)
+    rs = (3.0 / (4.0 * np.pi * rho_safe)) ** (1.0 / 3.0)
+    x = rs / 11.4
+    ec = -0.0333 * ((1 + x ** 3) * np.log(1 + 1.0 / x) + x / 2 - x ** 2 - 1.0 / 3.0)
+    return exchange + ec
+""",
+    # Xalpha exchange (alpha from params[0])
+    """\
+    alpha = np.abs(params[0]) + 0.5
+    return -1.5 * alpha * (3.0 / (4.0 * np.pi)) ** (1.0 / 3.0) * rho ** (1.0 / 3.0)
+""",
+    # VWN correlation only (no exchange)
+    """\
+    rho_safe = np.maximum(rho, 1e-30)
+    rs = (3.0 / (4.0 * np.pi * rho_safe)) ** (1.0 / 3.0)
+    x = np.sqrt(rs)
+    A, x0, b, c = 0.0310907, -0.10498, 3.72744, 12.9352
+    Q = np.sqrt(4 * c - b * b)
+    X = x * x + b * x + c
+    X0 = x0 * x0 + b * x0 + c
+    ec = A * (np.log(x * x / X)
+              + 2 * b / Q * np.arctan(Q / (2 * x + b))
+              - b * x0 / X0 * (np.log((x - x0) ** 2 / X)
+                                + 2 * (b + 2 * x0) / Q * np.arctan(Q / (2 * x + b))))
+    return ec
+""",
+]
+
+
 def _extract_function_names(specification: str) -> tuple[str, str]:
     """Returns (function_to_evolve, function_to_run) from the spec."""
     evolve = list(code_manipulation.yield_decorated(specification, 'funsearch', 'evolve'))
@@ -67,7 +126,26 @@ def main(
         config.programs_database, template, function_to_evolve)
 
     # Progress logger — prints every evaluation and optionally saves to disk.
-    log = logger_lib.ProgressLogger(save_dir=save_dir)
+    run_config = {
+        'started': datetime.now().isoformat(),
+        'backend': backend,
+        'llm_model': llm_model,
+        'llm_host': llm_host,
+        'temperature': temperature,
+        'max_tokens': max_tokens,
+        'max_samples': max_samples,
+        'target_score': target_score,
+        'timeout_seconds': timeout_seconds,
+        'tensor_parallel_size': tensor_parallel_size,
+        'reasoning_effort': reasoning_effort,
+        'max_model_len': max_model_len,
+        'gpu_memory_utilization': gpu_memory_utilization,
+        'num_evaluators': config.num_evaluators,
+        'num_samplers': config.num_samplers,
+        'samples_per_prompt': config.samples_per_prompt,
+        'num_islands': config.programs_database.num_islands,
+    }
+    log = logger_lib.ProgressLogger(save_dir=save_dir, run_config=run_config)
 
     evaluators = [
         evaluator_lib.Evaluator(
@@ -101,10 +179,14 @@ def main(
             config=dataclasses.asdict(config),
         )
 
-    # Evaluate and register the seed implementation.
-    print('Evaluating seed function...')
+    # Evaluate and register seed implementations.
+    print('Evaluating seed functions...')
     initial_body = template.get_function(function_to_evolve).body
     evaluators[0].analyse(initial_body, island_id=None, version_generated=None)
+
+    for seed_body in _XC_SEEDS:
+        print(f'  Seeding: {seed_body.strip().splitlines()[0]}...')
+        evaluators[0].analyse(seed_body, island_id=None, version_generated=None)
 
     if backend == "vllm":
         llm = sampler_lib.VLLMLLMClass(
@@ -235,7 +317,7 @@ def run_xc(
     max_model_len: int = 4096,
     gpu_memory_utilization: float = 0.90,
     save_dir: str | None = 'results_xc',
-    geom_range: tuple[float, float] = (0.5, 2.0),
+    geom_range: tuple[float, float] = (0.5, 3.0),
     n_geom: int = 50,
     basis: str = '6-31g',
 ) -> None:
