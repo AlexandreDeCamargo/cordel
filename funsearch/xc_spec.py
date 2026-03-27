@@ -19,7 +19,8 @@ from pyscf import dft, gto
 from pyscf.dft import libxc, numint as dft_numint
 from scipy.optimize import minimize
 
-MAX_NPARAMS = 4
+MAX_NPARAMS = 10
+PARAMS_INIT = [0.1] * MAX_NPARAMS
 
 
 def _run_scf(xc_func, params, bond_lengths, basis, rho_ref_list, w_ref_list):
@@ -141,22 +142,7 @@ def evaluate(xc_func, data: dict) -> tuple:
     w_ref_list   = data['w_ref']
     basis        = data.get('basis', '6-31g')
 
-    # ------------------------------------------------------------------ #
-    # Extract initial params from the function's defaults                  #
-    # ------------------------------------------------------------------ #
-    sig  = inspect.signature(xc_func)
-    pdef = sig.parameters.get('params')
-    if pdef is not None and pdef.default is not inspect.Parameter.empty:
-        try:
-            p0 = np.asarray(pdef.default, dtype=float).ravel()[:MAX_NPARAMS].copy()
-            if len(p0) < MAX_NPARAMS:
-                p0 = np.pad(p0, (0, MAX_NPARAMS - len(p0)))
-        except Exception:
-            p0 = np.array([-0.738, 0.333, -0.01, 0.005])
-    else:
-        p0 = np.array([-0.738, 0.333, -0.01, 0.005])
-
-    p0 = np.clip(p0, -50.0, 50.0)
+    p0 = np.array(PARAMS_INIT, dtype=float)
 
     # ------------------------------------------------------------------ #
     # Optimise params through full SCF                                     #
@@ -168,16 +154,10 @@ def evaluate(xc_func, data: dict) -> tuple:
             xc_func, p, bond_lengths, basis, rho_ref_list, w_ref_list)
         return _compute_loss(energies, rho_errs, e_ref)
 
-    # Quick sanity check: if the functional is garbage at p0, skip optimisation.
-    loss0 = loss(p0)
-    if loss0 >= 1e10:
-        return -float('inf'), {}
-
-
     opt = minimize(
         loss, p0, method='Nelder-Mead',
         options={
-            'maxiter': 30,
+            'maxiter': 100,
             'xatol': 1e-2,
             'fatol': 1e-2,
         },
@@ -197,48 +177,34 @@ def evaluate(xc_func, data: dict) -> tuple:
     e_ref_ok     = e_ref[:len(energies)]
     l_energy  = float(np.sqrt(np.mean((energies_arr - e_ref_ok) ** 2)))
     l_density = float(np.mean(rho_errs)) if rho_errs else 0.0
+    
+    l_energy_norm = l_energy / np.mean(np.abs(e_ref))
+    l_density_norm = l_density / 2
+    
     score = -(l_energy + l_density)
 
     p_str = ', '.join(f'{v:.8g}' for v in params_opt)
     print(f'  [result] L_E={l_energy:.6f}  L_rho={l_density:.6f}  '
           f'score={score:.6f}  p*=[{p_str}]  iters={opt.nit}')
-    return score, {
-        'default_args': (
-            f'rho: np.ndarray, '
-            f'params: np.ndarray = np.array([{p_str}])'
-        ),
-    }
+    return score, {'params_opt': params_opt.tolist()}
 
 
 @funsearch.evolve
-def xc_energy(
-    rho: np.ndarray,
-    params: np.ndarray = np.array([-0.738, 0.333, -0.01, 0.005]),
-) -> np.ndarray:
+def xc_energy(rho: np.ndarray, params: np.ndarray) -> np.ndarray:
     """Candidate exchange-correlation energy density as a function of density.
 
     Args:
         rho:    1-D array of non-negative electron density values at grid points.
-        params: Free coefficients (max 4), optimised automatically each round.
+        params: Free coefficients, optimised automatically each round.
 
     Returns:
-        1-D array of same shape as rho.
-        The absolute value is taken and sign forced negative externally,
-        so focus on the magnitude — larger magnitude = stronger XC effect.
-
-    Physical guidance:
-        - The Dirac exchange scales as rho^(1/3).
-        - Correlation corrections often use log(rho) or rho^small_power.
-        - Use intermediate variables, np.where, np.log, np.exp, etc.
-        - Combine multiple terms for flexibility.
-
-    The default values shown here are the best found so far — build on them.
+        1-D array that represents the exchange correlation energy for H2.
     """
-    # Exchange-like term (dominant, scales as rho^1/3)
-    exchange = params[0] * rho ** params[1]
-    # Correlation-like correction
     rho_safe = np.maximum(rho, 1e-30)
-    correlation = params[2] * rho * np.log(rho_safe) + params[3] * rho
-    # Combine
-    exc = exchange + correlation
-    return exc
+    exchange = params[0] * rho_safe ** params[1]
+    rs = (params[2] / (params[3] * rho_safe)) ** params[4]
+    correlation = params[5] * np.log(rs + params[6]) + params[7] * rs
+    A = params[8] * rho_safe ** params[9]
+    return exchange + correlation + A
+
+

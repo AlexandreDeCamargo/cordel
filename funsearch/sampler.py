@@ -74,8 +74,6 @@ class CodeLlamaLLM(LLM):
     "You are an expert in density functional theory. "
     "You will be shown a Python program ending with an incomplete XC functional. "
     "Write ONLY the body of that last function, indented with 4 spaces. "
-    "Use power laws like rho**(1/3), logarithms, and exponentials. "
-    "The Slater exchange goes as -C * rho**(1/3)."
     )
     def __init__(
         self,

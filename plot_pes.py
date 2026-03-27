@@ -1,4 +1,7 @@
 """Plot H2 dissociation curve: FCI vs FunSearch XC vs standard functionals."""
+import sys
+import re
+import glob
 import numpy as np
 import matplotlib.pyplot as plt
 from pyscf import dft, fci, gto, scf
@@ -6,15 +9,50 @@ from pyscf.dft import libxc, numint as dft_numint
 
 
 # ------------------------------------------------------------------ #
-# Best FunSearch functional (from results_xc/best_functions.py)
+# Load best FunSearch functional from results file
 # ------------------------------------------------------------------ #
-def xc_energy_funsearch(rho: np.ndarray, params: np.ndarray = np.array([-0.37861247, 0.080541517, -0.022943374, 0.0068524891])) -> np.ndarray:
-    """Rank 1 FunSearch XC functional (score: -1.465888)."""
-    exchange = params[0] * rho ** params[1]
-    rho_safe = np.maximum(rho, 1e-30)
-    correlation = params[2] * rho * np.log(rho_safe) + params[3] * rho
-    exc = exchange + correlation
-    return exc
+def load_best_function(results_dir='results_xc'):
+    """Parse the latest best_functions file for rank 1 function and params."""
+    files = sorted(glob.glob(f'{results_dir}/best_functions_*.py'))
+    if not files:
+        print(f'No best_functions files found in {results_dir}/')
+        sys.exit(1)
+    path = files[-1]
+    print(f'Loading from: {path}')
+
+    with open(path) as f:
+        text = f.read()
+
+    # Find rank 1 block
+    blocks = re.split(r'# Rank \d+', text)
+    if len(blocks) < 2:
+        print('Could not find Rank 1 in file')
+        sys.exit(1)
+    rank1_block = blocks[1]
+
+    # Extract params_opt
+    params_match = re.search(r'# params_opt = \[(.+)\]', rank1_block)
+    if params_match:
+        params = np.array([float(x) for x in params_match.group(1).split(',')])
+    else:
+        params = np.ones(10)
+        print('WARNING: No params_opt found, using default [1.0]*10')
+
+    # Extract full function definition (from def to next # Rank or end of file)
+    func_match = re.search(r'(def xc_energy\(.*?\n(?:(?!# Rank).*\n)*)',
+                           rank1_block)
+    if not func_match:
+        print('Could not extract function')
+        sys.exit(1)
+
+    func_code = func_match.group(1).rstrip()
+    ns = {'np': np}
+    exec(func_code, ns)
+    return ns['xc_energy'], params, path
+
+
+xc_func, params_opt, source_path = load_best_function()
+print(f'  params_opt = {params_opt}')
 
 
 def make_eval_xc(func, params):
@@ -47,7 +85,7 @@ def make_eval_xc(func, params):
 # ------------------------------------------------------------------ #
 # Geometry range
 # ------------------------------------------------------------------ #
-bond_lengths = np.linspace(0.4, 4.0, 40)
+bond_lengths = np.linspace(0.5, 3.0, 50)
 basis = '6-31g'
 
 # ------------------------------------------------------------------ #
@@ -58,7 +96,7 @@ e_hf    = []
 e_lda   = []
 e_pbe   = []
 e_b3lyp = []
-e_fun   = []  # FunSearch
+e_fun   = []
 
 print('Computing PES curves...')
 for i, R in enumerate(bond_lengths):
@@ -110,8 +148,7 @@ for i, R in enumerate(bond_lengths):
     mf.verbose = 0
     mf._numint = dft_numint.NumInt()
     libxc.define_xc_(mf._numint,
-                     make_eval_xc(xc_energy_funsearch,
-                                  xc_energy_funsearch.__defaults__[0]),
+                     make_eval_xc(xc_func, params_opt),
                      xctype='LDA')
     mf.kernel()
     e_fun.append(mf.e_tot if np.isfinite(mf.e_tot) else np.nan)

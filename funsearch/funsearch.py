@@ -288,7 +288,7 @@ def run_xc(
                 'bond_lengths': bond_lengths,
             }, f, indent=2)
 
-    scf_timeout = 6 * 3600
+    scf_timeout = n_geom * 3 + 30
 
     main(
         specification=specification,

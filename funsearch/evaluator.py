@@ -297,4 +297,4 @@ class Evaluator:
             if self._on_register is not None:
                 score = sum(scores_per_test.values()) / len(scores_per_test)
                 # Pass the full function string (correct signature + body).
-                self._on_register(str(new_function), score)
+                self._on_register(str(new_function), score, result_metadata)

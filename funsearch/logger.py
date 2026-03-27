@@ -65,7 +65,7 @@ class ProgressLogger:
     # Public API
     # ------------------------------------------------------------------
 
-    def log(self, func_str: str, score: float) -> None:
+    def log(self, func_str: str, score: float, metadata: dict | None = None) -> None:
         """Called once per successfully evaluated function.
 
         Args:
@@ -73,6 +73,7 @@ class ProgressLogger:
                       returned by ``str(Function)``.  Contains the correct
                       signature for this spec.
             score:    Scalar score for this function.
+            metadata: Optional dict with extra info (e.g. params_opt).
         """
         self._iteration += 1
         elapsed = time.time() - self._start_time
@@ -80,14 +81,15 @@ class ProgressLogger:
         if is_new_best:
             self._best_score = score
 
-        self._all_results.append((score, func_str, self._iteration))
+        params_opt = (metadata or {}).get('params_opt')
+        self._all_results.append((score, func_str, self._iteration, params_opt))
 
         # Extract body lines for compact terminal output.
         body = self._extract_body(func_str)
         self._print(body, score, elapsed, is_new_best)
 
         if self._save_dir is not None:
-            self._append_jsonl(func_str, body, score, elapsed, is_new_best)
+            self._append_jsonl(func_str, body, score, elapsed, is_new_best, params_opt)
             self._write_summary()
 
     @property
@@ -141,6 +143,7 @@ class ProgressLogger:
         score: float,
         elapsed: float,
         is_new_best: bool,
+        params_opt: list | None = None,
     ) -> None:
         entry = {
             'iteration': self._iteration,
@@ -150,6 +153,7 @@ class ProgressLogger:
             'is_new_best': is_new_best,
             'elapsed_s': round(elapsed, 2),
             'timestamp': round(time.time(), 3),
+            'params_opt': params_opt,
         }
         with open(self._log_path, 'a') as f:
             f.write(json.dumps(entry) + '\n')
@@ -165,9 +169,10 @@ class ProgressLogger:
                 f'  |  best score: {self._best_score:+.6f}\n\n'
                 f'import numpy as np\n\n\n'
             )
-            for rank, (score, func_str, it) in enumerate(top, 1):
+            for rank, (score, func_str, it, params_opt) in enumerate(top, 1):
                 f.write(f'# Rank {rank}  |  score: {score:+.6f}  |  iteration: {it}\n')
-                # Write the full function string — includes the correct signature
-                # (args, return type) so the file is always valid, importable Python.
+                if params_opt is not None:
+                    p_str = ', '.join(f'{v:.8g}' for v in params_opt)
+                    f.write(f'# params_opt = [{p_str}]\n')
                 f.write(func_str.strip())
                 f.write('\n\n\n')
