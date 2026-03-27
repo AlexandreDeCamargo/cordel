@@ -181,7 +181,7 @@ def evaluate(xc_func, data: dict) -> tuple:
     l_energy_norm = l_energy / np.mean(np.abs(e_ref))
     l_density_norm = l_density / 2
     
-    score = -(l_energy + l_density)
+    score = -(l_energy_norm + l_density_norm)
 
     p_str = ', '.join(f'{v:.8g}' for v in params_opt)
     print(f'  [result] L_E={l_energy:.6f}  L_rho={l_density:.6f}  '
