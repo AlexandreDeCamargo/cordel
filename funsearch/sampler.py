@@ -74,6 +74,8 @@ class CodeLlamaLLM(LLM):
     "You are an expert in density functional theory. "
     "You will be shown a Python program ending with an incomplete XC functional. "
     "Write ONLY the body of that last function, indented with 4 spaces. "
+    "You have params[0] through params[9] available (10 free coefficients). "
+    "Do NOT use hardcoded numerical constants — use params[i] instead. "
     )
     def __init__(
         self,
@@ -149,6 +151,7 @@ class VLLMLLMClass(LLM):
         "  - Use the function's named parameters as the free coefficients. "
         "Do NOT hardcode numerical constants — every coefficient must come "
         "from one of the named function arguments.\n"
+        "  - You have params[0] through params[9] available (10 free coefficients).\n"
         "  - Output only valid Python statements, indented with 4 spaces."
     )
 
@@ -257,10 +260,24 @@ class Sampler:
                 break
 
             prompt = self._database.get_prompt()
+            import os
+            save_dir = os.environ.get('FUNSEARCH_SAVE_DIR', 'results_xc')
+            os.makedirs(save_dir, exist_ok=True)
+            with open(os.path.join(save_dir, 'prompts.log'), 'a') as f:
+                f.write(f'\n{"="*60}\nSAMPLE {self._sample_count}\n{"="*60}\n')
+                f.write(prompt.code)
+                f.write(f'\n{"="*60}\n')
             raw_samples = self._llm.draw_samples(prompt.code)
+            
+            for i, raw in enumerate(raw_samples):
+                with open(os.path.join(save_dir, 'prompts.log'), 'a') as f:
+                    f.write(f'\n--- LLM RESPONSE {self._sample_count}_{i} ---\n')
+                    f.write(raw if raw else '(empty)')
+                    f.write(f'\n--- END RESPONSE ---\n')
 
             for raw in raw_samples:
                 if not raw.strip():
+                    print(f'  [sampler] SKIP: LLM returned empty response')
                     continue
 
                 self._sample_count += 1

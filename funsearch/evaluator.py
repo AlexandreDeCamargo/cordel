@@ -2,6 +2,7 @@
 import ast
 import copy
 import multiprocessing
+import sys
 import time
 from collections.abc import Sequence
 from typing import Any
@@ -42,22 +43,24 @@ def _trim_function_body(generated_code: str) -> str:
     line, call _strip_def_header first.
     """
     if not generated_code:
+        print('  [trim] empty input', file=sys.stderr)
         return ''
 
-    # Auto-indent if the model returned bare (unindented) statements.
+    # Ensure every non-empty line is indented (4 spaces minimum).
+    # The LLM may return fully unindented code, partially indented code,
+    # or a mix — we fix all cases by adding indent to any line that lacks it.
     lines = generated_code.splitlines()
-    has_indent = any(
-        line.startswith('    ') or line.startswith('\t')
-        for line in lines if line.strip()
-    )
-    if not has_indent:
-        generated_code = '\n'.join(
-            ('    ' + line) if line.strip() else line
-            for line in lines
-        )
+    fixed_lines = []
+    for line in lines:
+        if line.strip() and not (line.startswith('    ') or line.startswith('\t')):
+            fixed_lines.append('    ' + line)
+        else:
+            fixed_lines.append(line)
+    generated_code = '\n'.join(fixed_lines)
 
     code = f'def fake_function_header():\n{generated_code}'
     tree = None
+    trimmed_lines = 0
     while tree is None:
         try:
             tree = ast.parse(code)
@@ -65,8 +68,15 @@ def _trim_function_body(generated_code: str) -> str:
             # Trim from the offending line backwards until the code parses.
             lines = code.splitlines()
             if e.lineno is None or e.lineno <= 1:
+                preview = generated_code.strip().split('\n')[0][:60]
+                print(f'  [trim] SyntaxError destroyed entire body: {e}  |  {preview}',
+                      file=sys.stderr)
                 return ''
+            trimmed_lines += 1
             code = '\n'.join(lines[:e.lineno - 1])
+    if trimmed_lines > 0:
+        print(f'  [trim] trimmed {trimmed_lines} lines due to SyntaxError',
+              file=sys.stderr)
     if not code:
         return ''
     visitor = _FunctionLineVisitor('fake_function_header')
@@ -169,7 +179,9 @@ class Sandbox:
             which the Evaluator uses to update the stored function's signature.
         """
         if not program.strip() or function_to_run not in program:
-            return None, False, {}
+            print(f'  [sandbox] SKIP: empty program or missing {function_to_run}',
+                  file=sys.stderr)
+            return None, False, {'error': 'empty program or missing function'}
 
         result_queue: multiprocessing.Queue = multiprocessing.Queue()
         process = multiprocessing.Process(
@@ -182,11 +194,11 @@ class Sandbox:
         if process.is_alive():
             process.terminate()
             process.join(timeout=2)
-            return None, False, {}
+            return None, False, {'error': f'TIMEOUT after {timeout_seconds}s'}
 
         if not result_queue.empty():
             return result_queue.get_nowait()
-        return None, False, {}
+        return None, False, {'error': 'subprocess crashed (no output)'}
 
     @staticmethod
     def _run_in_subprocess(
@@ -209,8 +221,6 @@ class Sandbox:
                 raw = run_func(evolve_func, inputs)
 
             # evaluate() may return a plain score OR a (score, metadata) tuple.
-            # The metadata dict lets the spec pass extra information back to the
-            # Evaluator — e.g. optimal parameter values to embed as defaults.
             metadata: dict = {}
             if isinstance(raw, (tuple, list)) and len(raw) == 2 and isinstance(raw[1], dict):
                 score, metadata = raw[0], raw[1]
@@ -218,12 +228,14 @@ class Sandbox:
                 score = raw
 
             if not isinstance(score, (int, float)):
-                result_queue.put((None, False, {}))
+                result_queue.put((None, False, {
+                    'error': f'score is {type(score).__name__}, not a number'}))
                 return
 
             result_queue.put((float(score), True, metadata))
-        except Exception:
-            result_queue.put((None, False, {}))
+        except Exception as e:
+            err_msg = f'{type(e).__name__}: {e}'
+            result_queue.put((None, False, {'error': err_msg}))
 
 
 # ---------------------------------------------------------------------------
@@ -270,6 +282,8 @@ class Evaluator:
 
         # Skip empty bodies — the LLM sometimes returns nothing useful.
         if not new_function.body.strip():
+            preview = sample.strip()[:60] if sample.strip() else '(empty)'
+            print(f'  [eval] EMPTY BODY after parsing: {preview}')
             return
 
         scores_per_test: dict = {}
@@ -286,6 +300,15 @@ class Evaluator:
                 scores_per_test[i] = output
                 if meta:
                     result_metadata = meta
+            else:
+                body_preview = new_function.body.strip().split('\n')[0][:60]
+                if not ok:
+                    err = meta.get('error', 'unknown') if meta else 'unknown'
+                    print(f'  [eval] FAILED: {err}  |  {body_preview}')
+                elif output is None:
+                    print(f'  [eval] FAILED: score is None  |  {body_preview}')
+                elif _calls_ancestor(program, self._function_to_evolve):
+                    print(f'  [eval] FAILED: calls ancestor  |  {body_preview}')
 
         if scores_per_test:
             # Embed optimised params in the function signature so the LLM
@@ -298,3 +321,6 @@ class Evaluator:
                 score = sum(scores_per_test.values()) / len(scores_per_test)
                 # Pass the full function string (correct signature + body).
                 self._on_register(str(new_function), score, result_metadata)
+        else:
+            body_preview = new_function.body.strip().split('\n')[0][:60]
+            print(f'  [eval] DISCARDED (0/{len(self._inputs)} tests passed): {body_preview}')

@@ -177,14 +177,15 @@ def precompute_h2_reference(
     bond_lengths_ang: list[float] | None = None,
     basis: str = '6-31g',
     grid_level: int = 3,
+    compute_density: bool = True,
 ) -> dict:
-    """Precompute H2 FCI reference energies and densities.
+    """Precompute H2 FCI reference energies and (optionally) densities.
 
     Runs once before FunSearch starts.  Returns a dict with:
       bond_lengths  – H-H distances used (Å)
       e_ref         – FCI total energies (Ha)
-      rho_ref       – FCI electron density on DFT quadrature grid per geometry
-      w_ref         – quadrature weights per geometry
+      rho_ref       – FCI electron density on DFT quadrature grid per geometry (if compute_density)
+      w_ref         – quadrature weights per geometry (if compute_density)
       basis         – basis set string
     """
     from pyscf import dft, fci, gto, scf
@@ -193,8 +194,9 @@ def precompute_h2_reference(
     if bond_lengths_ang is None:
         bond_lengths_ang = np.linspace(0.5, 3.5, 15).tolist()
 
+    mode = 'energy+density' if compute_density else 'energy only'
     print(f'Precomputing H2 FCI reference at {len(bond_lengths_ang)} geometries '
-          f'({basis})...')
+          f'({basis}, {mode})...')
 
     e_ref, rho_ref, w_ref = [], [], []
 
@@ -217,32 +219,35 @@ def precompute_h2_reference(
         e_fci, civec = ci.kernel()
         e_ref.append(float(e_fci))
 
-        # FCI 1-RDM in MO basis → AO basis
-        norb  = mf_hf.mo_coeff.shape[1]
-        nelec = mol.nelec
-        rdm1_mo = fci.direct_spin0.make_rdm1(civec, norb, nelec)
-        rdm1_ao = mf_hf.mo_coeff @ rdm1_mo @ mf_hf.mo_coeff.T
+        if compute_density:
+            # FCI 1-RDM in MO basis → AO basis
+            norb  = mf_hf.mo_coeff.shape[1]
+            nelec = mol.nelec
+            rdm1_mo = fci.direct_spin0.make_rdm1(civec, norb, nelec)
+            rdm1_ao = mf_hf.mo_coeff @ rdm1_mo @ mf_hf.mo_coeff.T
 
-        # Evaluate FCI density on a DFT quadrature grid
-        grids = dft.gen_grid.Grids(mol)
-        grids.level = grid_level
-        grids.build()
+            # Evaluate FCI density on a DFT quadrature grid
+            grids = dft.gen_grid.Grids(mol)
+            grids.level = grid_level
+            grids.build()
 
-        ao_vals = dft_numint.eval_ao(mol, grids.coords)
-        rho_fci = dft_numint.eval_rho(mol, ao_vals, rdm1_ao)
+            ao_vals = dft_numint.eval_ao(mol, grids.coords)
+            rho_fci = dft_numint.eval_rho(mol, ao_vals, rdm1_ao)
 
-        rho_ref.append(rho_fci)
-        w_ref.append(np.asarray(grids.weights, dtype=float))
+            rho_ref.append(rho_fci)
+            w_ref.append(np.asarray(grids.weights, dtype=float))
 
         print(f'  R={R:.3f} Å  →  E_FCI={e_fci:.6f} Ha')
 
-    return {
+    result = {
         'bond_lengths': bond_lengths_ang,
         'e_ref':        e_ref,
-        'rho_ref':      rho_ref,
-        'w_ref':        w_ref,
         'basis':        basis,
     }
+    if compute_density:
+        result['rho_ref'] = rho_ref
+        result['w_ref']   = w_ref
+    return result
 
 
 def run_xc(
@@ -262,17 +267,22 @@ def run_xc(
     geom_range: tuple[float, float] = (0.5, 3.0),
     n_geom: int = 50,
     basis: str = '6-31g',
+    energy_only: bool = False,
 ) -> None:
     """Run FunSearch to discover an XC functional on H2 dissociation data."""
     if spec_path is None:
-        spec_path = os.path.join(os.path.dirname(__file__), 'xc_spec.py')
+        if energy_only:
+            spec_path = os.path.join(os.path.dirname(__file__), 'xc_spec_energy_only.py')
+        else:
+            spec_path = os.path.join(os.path.dirname(__file__), 'xc_spec.py')
 
     with open(spec_path) as f:
         specification = f.read()
 
     # Pre-compute reference data (runs once, outside the FunSearch loop)
     bond_lengths = np.linspace(*geom_range, n_geom).tolist()
-    data = precompute_h2_reference(bond_lengths, basis=basis)
+    data = precompute_h2_reference(bond_lengths, basis=basis,
+                                   compute_density=not energy_only)
     inputs = [(data,)]
     config = config_lib.Config()
 
@@ -288,7 +298,9 @@ def run_xc(
                 'bond_lengths': bond_lengths,
             }, f, indent=2)
 
-    scf_timeout = n_geom * 3 + 30
+    # Wider simplex + more iterations → optimizer needs more time.
+    # Budget: ~2s per SCF × n_geom geometries × ~200 loss evals max.
+    scf_timeout = max(n_geom * 6 + 60, 120)
 
     main(
         specification=specification,
@@ -348,6 +360,10 @@ def cli() -> None:
     parser.add_argument('--target-score', type=float, default=-1e-2,
                         help='Stop when best score >= this value (default: -1e-4)')
 
+    # --- loss ---
+    parser.add_argument('--energy-only', action='store_true',
+                        help='Use energy-only loss (no density comparison). Faster.')
+
     # --- output ---
     parser.add_argument('--save-dir', default=None,
                         help='Directory for results (default: results_<problem>)')
@@ -377,7 +393,7 @@ def cli() -> None:
         save_dir=args.save_dir,
     )
     if args.problem == 'xc':
-        run_xc(**kwargs)
+        run_xc(energy_only=args.energy_only, **kwargs)
 
 
 if __name__ == '__main__':

@@ -39,8 +39,7 @@ def _run_scf(xc_func, params, bond_lengths, basis, rho_ref_list, w_ref_list):
 
             exc = np.asarray(xc_func(rho_safe, params), dtype=float)
             exc = np.where(np.isfinite(exc), exc, 0.0)
-            # XC energy density must be negative (physical constraint).
-            exc = -np.abs(exc)
+            exc = np.abs(exc)
 
             vxc_tuple = (None, None, None, None)
             if deriv >= 1:

@@ -38,6 +38,8 @@ def load_best_function(results_dir='results_xc'):
         params = np.ones(10)
         print('WARNING: No params_opt found, using default [1.0]*10')
 
+    #params = [-0.59887600,0.16348970, -0.00396670, 0.19285327, 0.42286841, 0.05068748, 0.26473447, 0.83460670, -0.30222735, 0.60040117]
+
     # Extract full function definition (from def to next # Rank or end of file)
     func_match = re.search(r'(def xc_energy\(.*?\n(?:(?!# Rank).*\n)*)',
                            rank1_block)
