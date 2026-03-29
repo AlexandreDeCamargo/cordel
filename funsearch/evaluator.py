@@ -46,6 +46,20 @@ def _trim_function_body(generated_code: str) -> str:
         print('  [trim] empty input', file=sys.stderr)
         return ''
 
+    # Strip markdown code fences (```python ... ```) that some LLMs add.
+    lines = generated_code.splitlines()
+    stripped_lines = []
+    for line in lines:
+        s = line.strip()
+        if s in ('```python', '```py', '```', '```\n'):
+            continue
+        stripped_lines.append(line)
+    generated_code = '\n'.join(stripped_lines)
+
+    if not generated_code.strip():
+        print('  [trim] empty after stripping markdown fences', file=sys.stderr)
+        return ''
+
     # Ensure every non-empty line is indented (4 spaces minimum).
     # The LLM may return fully unindented code, partially indented code,
     # or a mix — we fix all cases by adding indent to any line that lacks it.

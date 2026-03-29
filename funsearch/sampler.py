@@ -74,7 +74,6 @@ class CodeLlamaLLM(LLM):
     "You are an expert in density functional theory. "
     "You will be shown a Python program ending with an incomplete XC functional. "
     "Write ONLY the body of that last function, indented with 4 spaces. "
-    "You have params[0] through params[9] available (10 free coefficients). "
     "Do NOT use hardcoded numerical constants — use params[i] instead. "
     )
     def __init__(
@@ -151,7 +150,6 @@ class VLLMLLMClass(LLM):
         "  - Use the function's named parameters as the free coefficients. "
         "Do NOT hardcode numerical constants — every coefficient must come "
         "from one of the named function arguments.\n"
-        "  - You have params[0] through params[9] available (10 free coefficients).\n"
         "  - Output only valid Python statements, indented with 4 spaces."
     )
 

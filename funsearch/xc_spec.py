@@ -19,7 +19,7 @@ from pyscf import dft, gto
 from pyscf.dft import libxc, numint as dft_numint
 from scipy.optimize import minimize
 
-MAX_NPARAMS = 10
+MAX_NPARAMS = 3
 PARAMS_INIT = [0.1] * MAX_NPARAMS
 
 
@@ -199,11 +199,6 @@ def xc_energy(rho: np.ndarray, params: np.ndarray) -> np.ndarray:
     Returns:
         1-D array that represents the exchange correlation energy for H2.
     """
-    rho_safe = np.maximum(rho, 1e-30)
-    exchange = params[0] * rho_safe ** params[1]
-    rs = (params[2] / (params[3] * rho_safe)) ** params[4]
-    correlation = params[5] * np.log(rs + params[6]) + params[7] * rs
-    A = params[8] * rho_safe ** params[9]
-    return exchange + correlation + A
+    return rho*params[0] + rho**2 * params[1] + params[2]  
 
 
