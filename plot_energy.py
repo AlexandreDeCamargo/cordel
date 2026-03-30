@@ -10,22 +10,15 @@ if not hasattr(np.linalg, 'linalg'):
 
 # ── Candidate functional (paste from optimize_xc.py output) ──────────
 def xc_energy(rho, params):
-    rho_safe = np.maximum(rho, 1e-30)
-    exchange = -params[0] * rho_safe ** (params[1] + 1)
-    rs = np.cbrt(rho_safe / (params[2] * np.pi + 1e-30))
-    x = np.sqrt(np.abs(rs))
-    ec = (
-        params[3] * np.log1p(params[4] * x**2) +
-        params[5] * np.arctan(params[6] * x) / (x + 1e-30) +
-        params[7] * (x**2 / (1 + params[8] * x**2 + 1e-30)) +
-        params[9] * rs
-    )
-    return exchange + ec * rho_safe
+    
+    return rho*params[0] + rho**2 * params[1] + rho**3 * params[2]
 
 
 # ── Optimal params (paste from optimize_xc.py output) ────────────────
-params_opt = np.array([0.1] * 10)  # <-- REPLACE with your optimized params
+#params_opt = np.array([0.1] * 10)  # <-- REPLACE with your optimized params
 
+#params_opt = [0.082145081, 0.08217799, 0.17253832, 0.17338011, 0.07192986, 0.13679467, 0.1227621, -0.12236099, 0.11290923, 0.20274217]
+params_opt = [-11.484042, 50, 1.7899542]
 
 # ── eval_xc wrapper ──────────────────────────────────────────────────
 def make_eval_xc(func, params):
@@ -38,7 +31,7 @@ def make_eval_xc(func, params):
 
         exc = np.asarray(func(rho_safe, params), dtype=float)
         exc = np.where(np.isfinite(exc), exc, 0.0)
-        exc = np.abs(exc)
+        # exc sign must be preserved (exchange is negative)
 
         vxc_tuple = (None, None, None, None)
         if deriv >= 1:

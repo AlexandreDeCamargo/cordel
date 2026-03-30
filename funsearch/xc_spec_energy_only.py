@@ -18,8 +18,8 @@ from pyscf import dft, gto
 from pyscf.dft import libxc, numint as dft_numint
 from scipy.optimize import minimize
 
-MAX_NPARAMS = 10
-PARAMS_INIT = [0.1] * MAX_NPARAMS
+MAX_NPARAMS = 3 
+PARAMS_INIT = [0.5, 0.5, 0.5]
 
 
 def _run_scf(xc_func, params, bond_lengths, basis):
@@ -38,7 +38,6 @@ def _run_scf(xc_func, params, bond_lengths, basis):
 
             exc = np.asarray(xc_func(rho_safe, params), dtype=float)
             exc = np.where(np.isfinite(exc), exc, 0.0)
-            exc = np.abs(exc)
 
             vxc_tuple = (None, None, None, None)
             if deriv >= 1:
@@ -182,8 +181,4 @@ def xc_energy(rho: np.ndarray, params: np.ndarray) -> np.ndarray:
         1-D array that represents the exchange correlation energy for H2.
     """
     rho_safe = np.maximum(rho, 1e-30)
-    exchange = params[0] * rho_safe ** params[1]
-    rs = (params[2] / (params[3] * rho_safe)) ** params[4]
-    correlation = params[5] * np.log(rs + params[6]) + params[7] * rs
-    A = params[8] * rho_safe ** params[9]
-    return exchange + correlation + A
+    return rho_safe * params[0]  

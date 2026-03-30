@@ -20,7 +20,8 @@ from pyscf.dft import libxc, numint as dft_numint
 from scipy.optimize import minimize
 
 MAX_NPARAMS = 3
-PARAMS_INIT = [0.1] * MAX_NPARAMS
+PARAMS_INIT = [0.738, 0.333, 0.0]
+#[0.738] * MAX_NPARAMS
 
 
 def _run_scf(xc_func, params, bond_lengths, basis, rho_ref_list, w_ref_list):
@@ -39,7 +40,6 @@ def _run_scf(xc_func, params, bond_lengths, basis, rho_ref_list, w_ref_list):
 
             exc = np.asarray(xc_func(rho_safe, params), dtype=float)
             exc = np.where(np.isfinite(exc), exc, 0.0)
-            exc = np.abs(exc)
 
             vxc_tuple = (None, None, None, None)
             if deriv >= 1:
@@ -113,7 +113,11 @@ def _run_scf(xc_func, params, bond_lengths, basis, rho_ref_list, w_ref_list):
 
 
 def _compute_loss(energies, rho_errs, e_ref):
-    """Compute L_E + L_rho from SCF results."""
+    """Compute L_E + alpha * L_rho from SCF results.
+
+    alpha ~ 0.05 balances both terms so that for a typical LDA-quality
+    functional they contribute roughly equally to the total loss.
+    """
     if len(energies) == 0:
         return 1e10
 
@@ -123,7 +127,7 @@ def _compute_loss(energies, rho_errs, e_ref):
     l_energy  = float(np.sqrt(np.mean((energies - e_ref_ok) ** 2)))
     l_density = float(np.mean(rho_errs)) if rho_errs else 0.0
 
-    return l_energy + l_density
+    return l_energy + 0.05 * l_density
 
 
 @funsearch.run
@@ -156,7 +160,7 @@ def evaluate(xc_func, data: dict) -> tuple:
     opt = minimize(
         loss, p0, method='Nelder-Mead',
         options={
-            'maxiter': 100,
+            'maxiter': 300,
             'xatol': 1e-2,
             'fatol': 1e-2,
         },
@@ -177,10 +181,7 @@ def evaluate(xc_func, data: dict) -> tuple:
     l_energy  = float(np.sqrt(np.mean((energies_arr - e_ref_ok) ** 2)))
     l_density = float(np.mean(rho_errs)) if rho_errs else 0.0
     
-    l_energy_norm = l_energy / np.mean(np.abs(e_ref))
-    l_density_norm = l_density / 2
-    
-    score = -(l_energy_norm + l_density_norm)
+    score = -(l_energy + 0.05 * l_density)
 
     p_str = ', '.join(f'{v:.8g}' for v in params_opt)
     print(f'  [result] L_E={l_energy:.6f}  L_rho={l_density:.6f}  '

@@ -13,6 +13,7 @@ ALL numerical constants MUST be expressed as params[i].
 
 XC_SEEDS = [
     """\
-    return -params[0] * np.log(rho) * (params[1] / (params[2] * np.pi)) * rho ** params[0]
+    rho_safe = np.maximum(rho, 1e-30)
+    return params[0] * rho_safe **2 
 """,
 ]

@@ -56,7 +56,7 @@ def run_scf(params, bond_lengths, basis, rho_ref, w_ref):
 
         exc = np.asarray(xc_energy(rho_safe, params), dtype=float)
         exc = np.where(np.isfinite(exc), exc, 0.0)
-        exc = np.abs(exc)
+        # exc sign must be preserved (exchange is negative)
 
         vxc_tuple = (None, None, None, None)
         if deriv >= 1:
