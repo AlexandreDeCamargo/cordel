@@ -140,7 +140,7 @@ def evaluate(xc_func, data: dict) -> tuple:
     opt = minimize(
         loss, p0, method='Nelder-Mead',
         options={
-            'maxiter': 100,
+            'maxiter': 300,
             'xatol': 1e-2,
             'fatol': 1e-2,
         },

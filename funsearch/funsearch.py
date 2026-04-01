@@ -268,10 +268,13 @@ def run_xc(
     n_geom: int = 50,
     basis: str = '6-31g',
     energy_only: bool = False,
+    use_jax: bool = False,
 ) -> None:
     """Run FunSearch to discover an XC functional on H2 dissociation data."""
     if spec_path is None:
-        if energy_only:
+        if use_jax:
+            spec_path = os.path.join(os.path.dirname(__file__), 'xc_spec_jax.py')
+        elif energy_only:
             spec_path = os.path.join(os.path.dirname(__file__), 'xc_spec_energy_only.py')
         else:
             spec_path = os.path.join(os.path.dirname(__file__), 'xc_spec.py')
@@ -363,6 +366,8 @@ def cli() -> None:
     # --- loss ---
     parser.add_argument('--energy-only', action='store_true',
                         help='Use energy-only loss (no density comparison). Faster.')
+    parser.add_argument('--jax', action='store_true',
+                        help='Use JAX autodiff for vrho (replaces finite differences).')
 
     # --- output ---
     parser.add_argument('--save-dir', default=None,
@@ -393,7 +398,7 @@ def cli() -> None:
         save_dir=args.save_dir,
     )
     if args.problem == 'xc':
-        run_xc(energy_only=args.energy_only, **kwargs)
+        run_xc(energy_only=args.energy_only, use_jax=args.jax, **kwargs)
 
 
 if __name__ == '__main__':
