@@ -222,28 +222,17 @@ class Sandbox:
         inputs: Any,
         result_queue: multiprocessing.Queue,
     ) -> None:
-        import os
-        pid = os.getpid()
-
-        def _dbg(msg: str) -> None:
-            t = time.strftime('%H:%M:%S')
-            print(f'  [subprocess:{pid}] {t}  {msg}', flush=True)
-
         try:
-            _dbg('START exec(program)')
             namespace: dict = {'np': np, 'inf': float('inf')}
             exec(program, namespace)  # noqa: S102
-            _dbg('DONE  exec(program) — imports & definitions complete')
 
             run_func = namespace[function_to_run]
             evolve_func = namespace[function_to_evolve]
 
-            _dbg(f'CALL  {function_to_run}({function_to_evolve}, inputs)')
             if isinstance(inputs, (tuple, list)):
                 raw = run_func(evolve_func, *inputs)
             else:
                 raw = run_func(evolve_func, inputs)
-            _dbg('DONE  evaluate() returned')
 
             # evaluate() may return a plain score OR a (score, metadata) tuple.
             metadata: dict = {}

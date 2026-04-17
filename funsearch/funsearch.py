@@ -269,6 +269,7 @@ def run_xc(
     basis: str = '6-31g',
     energy_only: bool = False,
     use_jax: bool = False,
+    timeout_seconds: int | None = None,
 ) -> None:
     """Run FunSearch to discover an XC functional on H2 dissociation data."""
     if spec_path is None:
@@ -303,7 +304,7 @@ def run_xc(
 
     # Wider simplex + more iterations → optimizer needs more time.
     # Budget: ~2s per SCF × n_geom geometries × ~200 loss evals max.
-    scf_timeout = max(n_geom * 6 + 60, 120)
+    scf_timeout = timeout_seconds if timeout_seconds is not None else max(n_geom * 6 + 60, 120)
 
     main(
         specification=specification,
@@ -363,6 +364,14 @@ def cli() -> None:
     parser.add_argument('--target-score', type=float, default=-1e-2,
                         help='Stop when best score >= this value (default: -1e-4)')
 
+    # --- geometry / timeout ---
+    parser.add_argument('--n-geom', type=int, default=50,
+                        help='Number of H2 geometries to evaluate (default: 50). '
+                             'Use fewer (e.g. 15) on slow nodes to avoid timeouts.')
+    parser.add_argument('--timeout', type=int, default=None,
+                        help='Per-evaluation timeout in seconds. '
+                             'Default: n_geom * 6 + 60.')
+
     # --- loss ---
     parser.add_argument('--energy-only', action='store_true',
                         help='Use energy-only loss (no density comparison). Faster.')
@@ -398,7 +407,8 @@ def cli() -> None:
         save_dir=args.save_dir,
     )
     if args.problem == 'xc':
-        run_xc(energy_only=args.energy_only, use_jax=args.jax, **kwargs)
+        run_xc(energy_only=args.energy_only, use_jax=args.jax,
+               n_geom=args.n_geom, timeout_seconds=args.timeout, **kwargs)
 
 
 if __name__ == '__main__':

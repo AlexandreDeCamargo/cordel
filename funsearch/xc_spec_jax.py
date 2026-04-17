@@ -12,7 +12,6 @@ Score = -(L_E + 0.05 * L_rho)
   L_E   = RMSE of DFT total energies vs FCI total energies
   L_rho = mean integrated density error  sqrt( int |rho_DFT - rho_FCI|^2 dV )
 """
-import time as _time
 import numpy as np
 import jax
 import jax.numpy as jnp
@@ -25,11 +24,6 @@ jax.config.update("jax_enable_x64", True)
 
 MAX_NPARAMS = 3
 PARAMS_INIT = [0.738, 0.333, 0.0]
-
-
-def _t(msg: str, _t0: list = [_time.time()]) -> None:  # noqa: B006
-    elapsed = _time.time() - _t0[0]
-    print(f'  [xc_debug] {elapsed:7.1f}s  {msg}', flush=True)
 
 
 def _run_scf(xc_func, params, bond_lengths, basis, rho_ref_list, w_ref_list):
@@ -71,10 +65,8 @@ def _run_scf(xc_func, params, bond_lengths, basis, rho_ref_list, w_ref_list):
     energies = []
     rho_errs = []
     n_fail = 0
-    _scf_t0 = _time.time()
 
     for idx, R in enumerate(bond_lengths):
-        _geom_t0 = _time.time()
         try:
             mol = gto.M(
                 atom=f'H 0 0 0; H 0 0 {R}',
@@ -101,7 +93,6 @@ def _run_scf(xc_func, params, bond_lengths, basis, rho_ref_list, w_ref_list):
                 continue
 
             energies.append(float(e_dft))
-            _t(f'  geom {idx:3d} R={R:.3f}Å SCF done  ({_time.time()-_geom_t0:.1f}s)')
 
             dm = mf.make_rdm1()
             ao_vals = dft_numint.eval_ao(mol, mf.grids.coords)
@@ -113,15 +104,12 @@ def _run_scf(xc_func, params, bond_lengths, basis, rho_ref_list, w_ref_list):
             diff = rho_dft[:n] - rho_fci[:n]
             rho_errs.append(float(np.sqrt(np.dot(diff * diff, w[:n]))))
 
-        except Exception as e:
-            _t(f'  geom {idx:3d} R={R:.3f}Å FAILED: {e}  ({_time.time()-_geom_t0:.1f}s)')
+        except Exception:
             n_fail += 1
             if n_fail >= 3:
                 break
             continue
 
-    _t(f'_run_scf complete: {len(energies)}/{len(bond_lengths)} geoms  '
-       f'total={_time.time()-_scf_t0:.1f}s')
     return energies, rho_errs
 
 
@@ -148,7 +136,6 @@ def evaluate(xc_func, data: dict) -> tuple:
         data:    Pre-computed FCI reference dict:
                    bond_lengths, e_ref, rho_ref, w_ref, basis
     """
-    _t('evaluate() START')
     bond_lengths = data['bond_lengths']
     e_ref = np.asarray(data['e_ref'], dtype=float)
     rho_ref_list = data['rho_ref']
@@ -157,28 +144,12 @@ def evaluate(xc_func, data: dict) -> tuple:
 
     p0 = np.array(PARAMS_INIT, dtype=float)
 
-    # Warm up JAX JIT on a dummy call so compilation cost shows up here, not
-    # inside the optimizer loop.
-    _t('JAX warm-up (first jit/vmap trace) START')
-    try:
-        _dummy = jnp.array([1e-3], dtype=jnp.float64)
-        _ = vmap(xc_func, in_axes=(0, None))(_dummy, jnp.array(p0))
-    except Exception as e:
-        _t(f'JAX warm-up FAILED: {e}')
-    _t('JAX warm-up DONE')
-
-    _loss_calls = [0]
-
     def loss(p):
-        _loss_calls[0] += 1
-        if _loss_calls[0] == 1:
-            _t('optimizer: first loss() call (first SCF batch)')
         p = np.clip(p, -50.0, 50.0)
         energies, rho_errs = _run_scf(
             xc_func, p, bond_lengths, basis, rho_ref_list, w_ref_list)
         return _compute_loss(energies, rho_errs, e_ref)
 
-    _t('Nelder-Mead optimization START')
     opt = minimize(
         loss, p0, method='Nelder-Mead',
         options={
@@ -187,13 +158,10 @@ def evaluate(xc_func, data: dict) -> tuple:
             'fatol': 1e-2,
         },
     )
-    _t(f'Nelder-Mead DONE  iters={opt.nit}  loss_calls={_loss_calls[0]}')
     params_opt = np.clip(opt.x, -50.0, 50.0)
 
-    _t('final SCF evaluation START')
     energies, rho_errs = _run_scf(
         xc_func, params_opt, bond_lengths, basis, rho_ref_list, w_ref_list)
-    _t('final SCF evaluation DONE')
 
     if len(energies) == 0:
         return -float('inf'), {}
