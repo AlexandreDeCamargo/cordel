@@ -1,0 +1,26 @@
+{
+  "timestamp": "2026-04-16T21:27:53.084993",
+  "backend": "ollama",
+  "model": "qwen2.5-coder:14b",
+  "temperature": 0.8,
+  "max_tokens": 256,
+  "max_samples": null,
+  "target_score": -0.01,
+  "tensor_parallel_size": 1,
+  "reasoning_effort": null,
+  "max_model_len": 4096,
+  "gpu_memory_utilization": 0.9,
+  "timeout_seconds": 360,
+  "config": {
+    "programs_database": {
+      "functions_per_prompt": 2,
+      "num_islands": 10,
+      "reset_period": 300,
+      "cluster_sampling_temperature_init": 0.1,
+      "cluster_sampling_temperature_period": 300
+    },
+    "num_samplers": 1,
+    "num_evaluators": 1,
+    "samples_per_prompt": 4
+  }
+}

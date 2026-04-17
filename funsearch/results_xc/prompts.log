@@ -1,0 +1,58 @@
+
+============================================================
+SAMPLE 0
+============================================================
+"""XC functional discovery via FunSearch + PySCF + JAX autodiff.
+
+Target: H2 dissociation curve.  Reference: FCI/6-31g.
+
+Each candidate xc_energy(rho, params) provides the functional FORM.
+The params are optimised through full SCF cycles against FCI reference
+(both energy and density).
+
+JAX autodiff computes vrho = d(exc*rho)/d(rho) exactly — no finite differences.
+
+Score = -(L_E + 0.05 * L_rho)
+  L_E   = RMSE of DFT total energies vs FCI total energies
+  L_rho = mean integrated density error  sqrt( int |rho_DFT - rho_FCI|^2 dV )
+"""
+import numpy as np
+import jax
+import jax.numpy as jnp
+from jax import grad, vmap
+from pyscf import dft, gto
+from pyscf.dft import libxc, numint as dft_numint
+from scipy.optimize import minimize
+
+jax.config.update("jax_enable_x64", True)
+
+MAX_NPARAMS = 3
+PARAMS_INIT = [0.738, 0.333, 0.0]
+
+
+def xc_energy_v0(rho: jnp.ndarray, params: jnp.ndarray) -> jnp.ndarray:
+    """Candidate exchange-correlation energy density as a function of density.
+
+    IMPORTANT: Use jax.numpy (jnp) operations only, not numpy.
+    Use params[0], params[1], ... as all numerical coefficients.
+
+    Args:
+        rho:    Scalar electron density value at a grid point (>= 0).
+        params: Free coefficients, optimised automatically each round.
+
+    Returns:
+        Scalar exchange-correlation energy density at this grid point.
+    """
+    return params[0] * rho ** (1.0 / 3.0)
+
+
+def xc_energy_v1(rho: jnp.ndarray, params: jnp.ndarray) -> jnp.ndarray:
+    """Improved version of `xc_energy_v0`."""
+    return params[0] * rho ** (1.0 / 3.0)
+
+
+def xc_energy_v2(rho: jnp.ndarray, params: jnp.ndarray) -> jnp.ndarray:
+    """Improved version of `xc_energy_v1`."""
+
+
+============================================================

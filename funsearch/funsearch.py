@@ -352,8 +352,8 @@ def cli() -> None:
                         help='Fraction of GPU memory vLLM may use (default: 0.90)')
 
     # --- sampling ---
-    parser.add_argument('--temperature', type=float, default=0.8,
-                        help='Sampling temperature (default: 0.8)')
+    parser.add_argument('--temperature', type=float, default=0.7,
+                        help='Sampling temperature (default: 0.7)')
     parser.add_argument('--max-tokens', type=int, default=256,
                         help='Max tokens per completion (default: 256)')
 

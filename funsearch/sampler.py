@@ -157,8 +157,10 @@ class VLLMLLMClass(LLM):
         self,
         samples_per_prompt: int,
         model: str,
-        temperature: float = 0.8,
-        top_p: float = 0.95,
+        temperature: float = 0.7,
+        top_p: float = 0.8,
+        top_k: int = 20,
+        repetition_penalty: float = 1.05,
         max_tokens: int = 256,
         tensor_parallel_size: int = 1,
         reasoning_effort: str | None = None,  # "low"/"medium"/"high" for reasoning models
@@ -185,6 +187,8 @@ class VLLMLLMClass(LLM):
         self._sampling_params = SamplingParams(
             temperature=temperature,
             top_p=top_p,
+            top_k=top_k,
+            repetition_penalty=repetition_penalty,
             max_tokens=max_tokens,
             n=samples_per_prompt,   # generate all samples in one forward pass
         )
