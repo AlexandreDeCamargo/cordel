@@ -193,4 +193,4 @@ def xc_energy(rho: jnp.ndarray, params: jnp.ndarray) -> jnp.ndarray:
     Returns:
         Scalar exchange-correlation energy density at this grid point.
     """
-    return -params[0] * rho ** (1.0 / 3.0)
+    return params[0] * rho ** (1.0 / 3.0)
