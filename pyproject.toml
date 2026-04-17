@@ -16,7 +16,7 @@ dependencies = [
 
 [project.optional-dependencies]
 vllm = ["vllm"]
-jax = ["jax[cuda12]"]
+jax = ["jax"]
 rag = ["pymupdf", "sentence-transformers", "chromadb"]
 
 [project.scripts]

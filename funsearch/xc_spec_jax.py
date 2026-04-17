@@ -23,13 +23,13 @@ from scipy.optimize import minimize
 
 jax.config.update("jax_enable_x64", True)
 
+MAX_NPARAMS = 3
+PARAMS_INIT = [0.738, 0.333, 0.0]
+
 
 def _t(msg: str, _t0: list = [_time.time()]) -> None:  # noqa: B006
     elapsed = _time.time() - _t0[0]
     print(f'  [xc_debug] {elapsed:7.1f}s  {msg}', flush=True)
-
-MAX_NPARAMS = 3
-PARAMS_INIT = [0.738, 0.333, 0.0]
 
 
 def _run_scf(xc_func, params, bond_lengths, basis, rho_ref_list, w_ref_list):

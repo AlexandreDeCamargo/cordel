@@ -182,6 +182,7 @@ class VLLMLLMClass(LLM):
             enforce_eager=True,
             max_model_len=max_model_len,
             gpu_memory_utilization=gpu_memory_utilization,
+            trust_remote_code=True,
         )
         self._tokenizer = self._engine.get_tokenizer()
         self._sampling_params = SamplingParams(
