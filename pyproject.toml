@@ -12,11 +12,11 @@ dependencies = [
     "numpy",
     "scipy",
     "pyscf",
+    "jax[cuda12]",
 ]
 
 [project.optional-dependencies]
 vllm = ["vllm"]
-jax = ["jax"]
 rag = ["pymupdf", "sentence-transformers", "chromadb"]
 
 [project.scripts]

@@ -1,4 +1,4 @@
-"""FunSearch pipeline entry point."""
+"""FunSearch pipeline entry point — GGA XC functional discovery."""
 import argparse
 import dataclasses
 import json
@@ -51,7 +51,7 @@ def main(
     backend: str = "ollama",
     llm_model: str = "codellama",
     llm_host: str = "http://localhost:11434",
-    temperature: float = 0.8,
+    temperature: float = 0.7,
     max_tokens: int = 256,
     tensor_parallel_size: int = 1,
     reasoning_effort: str | None = None,
@@ -67,7 +67,6 @@ def main(
     database = programs_database.ProgramsDatabase(
         config.programs_database, template, function_to_evolve)
 
-    # Progress logger — prints every evaluation and optionally saves to disk.
     run_config = {
         'started': datetime.now().isoformat(),
         'backend': backend,
@@ -97,7 +96,7 @@ def main(
             function_to_run=function_to_run,
             inputs=inputs,
             timeout_seconds=timeout_seconds,
-            on_register=log.log,        # <-- hook the logger in here
+            on_register=log.log,
         )
         for _ in range(config.num_evaluators)
     ]
@@ -177,15 +176,14 @@ def precompute_h2_reference(
     bond_lengths_ang: list[float] | None = None,
     basis: str = '6-31g',
     grid_level: int = 3,
-    compute_density: bool = True,
 ) -> dict:
-    """Precompute H2 FCI reference energies and (optionally) densities.
+    """Precompute H2 FCI reference energies and densities.
 
     Runs once before FunSearch starts.  Returns a dict with:
       bond_lengths  – H-H distances used (Å)
       e_ref         – FCI total energies (Ha)
-      rho_ref       – FCI electron density on DFT quadrature grid per geometry (if compute_density)
-      w_ref         – quadrature weights per geometry (if compute_density)
+      rho_ref       – FCI electron density on DFT quadrature grid per geometry
+      w_ref         – quadrature weights per geometry
       basis         – basis set string
     """
     from pyscf import dft, fci, gto, scf
@@ -194,9 +192,8 @@ def precompute_h2_reference(
     if bond_lengths_ang is None:
         bond_lengths_ang = np.linspace(0.5, 3.5, 15).tolist()
 
-    mode = 'energy+density' if compute_density else 'energy only'
     print(f'Precomputing H2 FCI reference at {len(bond_lengths_ang)} geometries '
-          f'({basis}, {mode})...')
+          f'({basis}, energy+density)...')
 
     e_ref, rho_ref, w_ref = [], [], []
 
@@ -209,55 +206,48 @@ def precompute_h2_reference(
             output='/dev/null',
         )
 
-        # --- FCI energy + FCI 1-RDM ---
         mf_hf = scf.RHF(mol)
         mf_hf.verbose = 0
         mf_hf.kernel()
 
-        ci       = fci.FCI(mol, mf_hf.mo_coeff)
+        ci = fci.FCI(mol, mf_hf.mo_coeff)
         ci.verbose = 0
         e_fci, civec = ci.kernel()
         e_ref.append(float(e_fci))
 
-        if compute_density:
-            # FCI 1-RDM in MO basis → AO basis
-            norb  = mf_hf.mo_coeff.shape[1]
-            nelec = mol.nelec
-            rdm1_mo = fci.direct_spin0.make_rdm1(civec, norb, nelec)
-            rdm1_ao = mf_hf.mo_coeff @ rdm1_mo @ mf_hf.mo_coeff.T
+        norb    = mf_hf.mo_coeff.shape[1]
+        nelec   = mol.nelec
+        rdm1_mo = fci.direct_spin0.make_rdm1(civec, norb, nelec)
+        rdm1_ao = mf_hf.mo_coeff @ rdm1_mo @ mf_hf.mo_coeff.T
 
-            # Evaluate FCI density on a DFT quadrature grid
-            grids = dft.gen_grid.Grids(mol)
-            grids.level = grid_level
-            grids.build()
+        grids = dft.gen_grid.Grids(mol)
+        grids.level = grid_level
+        grids.build()
 
-            ao_vals = dft_numint.eval_ao(mol, grids.coords)
-            rho_fci = dft_numint.eval_rho(mol, ao_vals, rdm1_ao)
+        ao_vals = dft_numint.eval_ao(mol, grids.coords)
+        rho_fci = dft_numint.eval_rho(mol, ao_vals, rdm1_ao)
 
-            rho_ref.append(rho_fci)
-            w_ref.append(np.asarray(grids.weights, dtype=float))
+        rho_ref.append(rho_fci)
+        w_ref.append(np.asarray(grids.weights, dtype=float))
 
         print(f'  R={R:.3f} Å  →  E_FCI={e_fci:.6f} Ha')
 
-    result = {
+    return {
         'bond_lengths': bond_lengths_ang,
         'e_ref':        e_ref,
+        'rho_ref':      rho_ref,
+        'w_ref':        w_ref,
         'basis':        basis,
     }
-    if compute_density:
-        result['rho_ref'] = rho_ref
-        result['w_ref']   = w_ref
-    return result
 
 
 def run_xc(
-    spec_path: str | None = None,
     max_samples: int | None = None,
     target_score: float = -1e-3,
     backend: str = 'ollama',
     llm_model: str = 'codellama',
     llm_host: str = 'http://localhost:11434',
-    temperature: float = 1.0,
+    temperature: float = 0.7,
     max_tokens: int = 256,
     tensor_parallel_size: int = 1,
     reasoning_effort: str | None = None,
@@ -267,34 +257,21 @@ def run_xc(
     geom_range: tuple[float, float] = (0.5, 3.0),
     n_geom: int = 50,
     basis: str = '6-31g',
-    energy_only: bool = False,
-    use_jax: bool = False,
     timeout_seconds: int | None = None,
 ) -> None:
-    """Run FunSearch to discover an XC functional on H2 dissociation data."""
-    if spec_path is None:
-        if use_jax:
-            spec_path = os.path.join(os.path.dirname(__file__), 'xc_spec_jax.py')
-        elif energy_only:
-            spec_path = os.path.join(os.path.dirname(__file__), 'xc_spec_energy_only.py')
-        else:
-            spec_path = os.path.join(os.path.dirname(__file__), 'xc_spec.py')
-
+    """Run FunSearch to discover a GGA XC functional on H2 dissociation data."""
+    spec_path = os.path.join(os.path.dirname(__file__), 'xc_spec_jax.py')
     with open(spec_path) as f:
         specification = f.read()
 
-    # Pre-compute reference data (runs once, outside the FunSearch loop)
     bond_lengths = np.linspace(*geom_range, n_geom).tolist()
-    data = precompute_h2_reference(bond_lengths, basis=basis,
-                                   compute_density=not energy_only)
+    data = precompute_h2_reference(bond_lengths, basis=basis)
     inputs = [(data,)]
     config = config_lib.Config()
 
-    # Save XC-specific settings alongside the main config
     if save_dir:
-        xc_config_path = os.path.join(save_dir, 'xc_settings.json')
         os.makedirs(save_dir, exist_ok=True)
-        with open(xc_config_path, 'w') as f:
+        with open(os.path.join(save_dir, 'xc_settings.json'), 'w') as f:
             json.dump({
                 'geom_range': list(geom_range),
                 'n_geom': n_geom,
@@ -302,8 +279,6 @@ def run_xc(
                 'bond_lengths': bond_lengths,
             }, f, indent=2)
 
-    # Wider simplex + more iterations → optimizer needs more time.
-    # Budget: ~2s per SCF × n_geom geometries × ~200 loss evals max.
     scf_timeout = timeout_seconds if timeout_seconds is not None else max(n_geom * 6 + 60, 120)
 
     main(
@@ -327,12 +302,9 @@ def run_xc(
 
 
 def cli() -> None:
-    """Console-script entry point (also called by ``if __name__ == '__main__'``)."""
-    parser = argparse.ArgumentParser(description='FunSearch — symbolic regression via LLM')
-
-    # --- problem ---
-    parser.add_argument('--problem', choices=['xc'], default='xc',
-                        help='Which problem to search for (default: morse)')
+    """Console-script entry point."""
+    parser = argparse.ArgumentParser(
+        description='FunSearch — GGA XC functional discovery via LLM-guided evolution')
 
     # --- backend ---
     parser.add_argument('--backend', choices=['ollama', 'vllm'], default='ollama',
@@ -345,10 +317,9 @@ def cli() -> None:
     parser.add_argument('--tensor-parallel-size', type=int, default=1,
                         help='Number of GPUs for vLLM tensor parallelism (default: 1)')
     parser.add_argument('--reasoning-effort', choices=['low', 'medium', 'high'], default=None,
-                        help='Reasoning effort for reasoning models like GPT-OSS, DeepSeek-R1 (default: None)')
+                        help='Reasoning effort for reasoning models (default: None)')
     parser.add_argument('--max-model-len', type=int, default=4096,
-                        help='Max token context length for vLLM KV cache (default: 4096). '
-                             'Lower = less GPU memory used.')
+                        help='Max token context length for vLLM KV cache (default: 4096)')
     parser.add_argument('--gpu-memory-utilization', type=float, default=0.90,
                         help='Fraction of GPU memory vLLM may use (default: 0.90)')
 
@@ -360,39 +331,29 @@ def cli() -> None:
 
     # --- stopping ---
     parser.add_argument('--max-samples', type=int, default=None,
-                        help='Stop after N LLM calls (default: no limit)')
+                        help='Stop after N accepted LLM samples (default: no limit)')
     parser.add_argument('--target-score', type=float, default=-1e-2,
-                        help='Stop when best score >= this value (default: -1e-4)')
+                        help='Stop when best score >= this value (default: -1e-2)')
 
     # --- geometry / timeout ---
     parser.add_argument('--n-geom', type=int, default=50,
-                        help='Number of H2 geometries to evaluate (default: 50). '
+                        help='Number of H2 geometries (default: 50). '
                              'Use fewer (e.g. 15) on slow nodes to avoid timeouts.')
     parser.add_argument('--timeout', type=int, default=None,
-                        help='Per-evaluation timeout in seconds. '
-                             'Default: n_geom * 6 + 60.')
-
-    # --- loss ---
-    parser.add_argument('--energy-only', action='store_true',
-                        help='Use energy-only loss (no density comparison). Faster.')
-    parser.add_argument('--jax', action='store_true',
-                        help='Use JAX autodiff for vrho (replaces finite differences).')
+                        help='Per-evaluation timeout in seconds (default: n_geom * 6 + 60)')
 
     # --- output ---
-    parser.add_argument('--save-dir', default=None,
-                        help='Directory for results (default: results_<problem>)')
+    parser.add_argument('--save-dir', default='results_xc',
+                        help='Directory for results (default: results_xc)')
 
     args = parser.parse_args()
 
-    # defaults that depend on backend / problem
     if args.model is None:
         args.model = 'codellama' if args.backend == 'ollama' else None
     if args.model is None:
         parser.error('--model is required for the vllm backend')
-    if args.save_dir is None:
-        args.save_dir = f'results_{args.problem.replace("-", "_")}'
 
-    kwargs = dict(
+    run_xc(
         max_samples=args.max_samples,
         target_score=args.target_score,
         backend=args.backend,
@@ -405,10 +366,9 @@ def cli() -> None:
         max_model_len=args.max_model_len,
         gpu_memory_utilization=args.gpu_memory_utilization,
         save_dir=args.save_dir,
+        n_geom=args.n_geom,
+        timeout_seconds=args.timeout,
     )
-    if args.problem == 'xc':
-        run_xc(energy_only=args.energy_only, use_jax=args.jax,
-               n_geom=args.n_geom, timeout_seconds=args.timeout, **kwargs)
 
 
 if __name__ == '__main__':

@@ -2,11 +2,14 @@
 
 Target: H2 dissociation curve.  Reference: FCI/6-31g.
 
-Each candidate xc_energy(rho, params) provides the functional FORM.
+Each candidate xc_energy(rho, sigma, params) provides the functional FORM.
+  rho   — electron density at a grid point
+  sigma — squared density gradient |∇rho|² at that grid point (GGA ingredient)
 The params are optimised through full SCF cycles against FCI reference
 (both energy and density).
 
-JAX autodiff computes vrho = d(exc*rho)/d(rho) exactly — no finite differences.
+JAX autodiff computes vrho  = d(exc*rho)/d(rho)
+                  and vsigma = rho * d(exc)/d(sigma) exactly.
 
 Score = -(L_E + 0.05 * L_rho)
   L_E   = RMSE of DFT total energies vs FCI total energies
@@ -22,45 +25,68 @@ from scipy.optimize import minimize
 
 jax.config.update("jax_enable_x64", True)
 
-MAX_NPARAMS = 3
-PARAMS_INIT = [0.738, 0.333, 0.0]
+MAX_NPARAMS = 10
+PARAMS_INIT = [0.738, 0.333, 0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0]
 
 
 def _run_scf(xc_func, params, bond_lengths, basis, rho_ref_list, w_ref_list):
-    """Run full SCF at each geometry using JAX autodiff for vrho."""
+    """Run full SCF at each geometry using JAX autodiff for vrho/vsigma (GGA)."""
 
     params_jnp = jnp.array(params, dtype=jnp.float64)
 
-    # vrho = d(exc * rho)/d(rho) per grid point, computed via JAX
-    def f_per_point(r, p):
-        return xc_func(r, p) * r
+    # Energy density per grid point: eps(rho, sigma) * rho
+    def f_per_point(r, s, p):
+        return xc_func(r, s, p) * r
 
-    df_drho = grad(f_per_point, argnums=0)
+    df_drho   = grad(f_per_point, argnums=0)   # vrho   = d(eps*rho)/d(rho)
+    df_dsigma = grad(f_per_point, argnums=1)   # used to build vsigma
 
     def eval_xc(xc_code, rho_in, spin=0, relativity=0, deriv=1,
                 omega=None, verbose=None):
         try:
             rho_arr = np.asarray(rho_in, dtype=np.float64)
-            if rho_arr.ndim > 1:
-                rho_arr = rho_arr[0]
-            rho_safe = np.maximum(rho_arr, 1e-30)
 
-            rho_jnp = jnp.array(rho_safe)
-            exc = np.array(vmap(xc_func, in_axes=(0, None))(rho_jnp, params_jnp))
+            # GGA: rho_in shape is (4, N) — [0]=rho, [1:4]=grad components
+            if rho_arr.ndim > 1:
+                rho0  = rho_arr[0]
+                grads = rho_arr[1:4]                       # (3, N)
+                sig   = np.sum(grads ** 2, axis=0)        # |∇rho|²  shape (N,)
+            else:
+                rho0 = rho_arr
+                sig  = np.zeros_like(rho0)
+
+            rho_safe   = np.maximum(rho0,  1e-30)
+            sigma_safe = np.maximum(sig,   0.0)
+
+            rho_jnp   = jnp.array(rho_safe)
+            sigma_jnp = jnp.array(sigma_safe)
+
+            exc = np.array(
+                vmap(xc_func, in_axes=(0, 0, None))(rho_jnp, sigma_jnp, params_jnp)
+            )
             exc = np.where(np.isfinite(exc), exc, 0.0)
 
             vxc_tuple = (None, None, None, None)
             if deriv >= 1:
-                vrho = np.array(vmap(df_drho, in_axes=(0, None))(rho_jnp, params_jnp))
+                vrho = np.array(
+                    vmap(df_drho, in_axes=(0, 0, None))(rho_jnp, sigma_jnp, params_jnp)
+                )
                 vrho = np.where(np.isfinite(vrho), vrho, 0.0)
-                vxc_tuple = (vrho, None, None, None)
+
+                # vsigma = rho * d(exc)/d(sigma)  (PySCF convention)
+                vsigma = np.array(
+                    vmap(df_dsigma, in_axes=(0, 0, None))(rho_jnp, sigma_jnp, params_jnp)
+                )
+                vsigma = np.where(np.isfinite(vsigma), vsigma, 0.0)
+
+                vxc_tuple = (vrho, vsigma, None, None)
 
             return exc, vxc_tuple, None, None
 
         except Exception:
             n = rho_in.shape[-1] if hasattr(rho_in, 'shape') else 1
             z = np.zeros(n)
-            return z, (z, None, None, None), None, None
+            return z, (z, z, None, None), None, None
 
     energies = []
     rho_errs = []
@@ -75,14 +101,14 @@ def _run_scf(xc_func, params, bond_lengths, basis, rho_ref_list, w_ref_list):
                 verbose=0,
             )
             mf = dft.RKS(mol)
-            mf.xc = 'lda,vwn'
+            mf.xc = 'pbe'           # GGA starting guess
             mf.grids.level = 3
             mf.max_cycle = 150
             mf.conv_tol = 1e-6
             mf.verbose = 0
 
             mf._numint = dft_numint.NumInt()
-            libxc.define_xc_(mf._numint, eval_xc, xctype='LDA')
+            libxc.define_xc_(mf._numint, eval_xc, xctype='GGA')
 
             e_dft = mf.kernel()
 
@@ -129,10 +155,10 @@ def _compute_loss(energies, rho_errs, e_ref):
 
 @funsearch.run
 def evaluate(xc_func, data: dict) -> tuple:
-    """Score a candidate XC functional via full SCF param optimisation.
+    """Score a candidate GGA XC functional via full SCF param optimisation.
 
     Args:
-        xc_func: Candidate function  xc_energy(rho, params) -> jnp scalar.
+        xc_func: Candidate function  xc_energy(rho, sigma, params) -> jnp scalar.
         data:    Pre-computed FCI reference dict:
                    bond_lengths, e_ref, rho_ref, w_ref, basis
     """
@@ -180,17 +206,19 @@ def evaluate(xc_func, data: dict) -> tuple:
 
 
 @funsearch.evolve
-def xc_energy(rho: jnp.ndarray, params: jnp.ndarray) -> jnp.ndarray:
-    """Candidate exchange-correlation energy density as a function of density.
+def xc_energy(rho: jnp.ndarray, sigma: jnp.ndarray, params: jnp.ndarray) -> jnp.ndarray:
+    """Candidate GGA exchange-correlation energy density.
 
     IMPORTANT: Use jax.numpy (jnp) operations only, not numpy.
     Use params[0], params[1], ... as all numerical coefficients.
 
     Args:
-        rho:    Scalar electron density value at a grid point (>= 0).
+        rho:    Scalar electron density at a grid point (>= 0).
+        sigma:  Scalar squared density gradient |∇rho|² at that point (>= 0).
         params: Free coefficients, optimised automatically each round.
 
     Returns:
         Scalar exchange-correlation energy density at this grid point.
     """
-    return params[0] * rho ** (1.0 / 3.0)
+    # LDA-like seed — GGA correction via sigma will be discovered by FunSearch
+    return params[0] * rho ** (1.0 / 3.0) + params[1] * sigma / (rho ** (4.0 / 3.0) + 1e-10)
