@@ -16,26 +16,11 @@ from funsearch import programs_database
 # ---------------------------------------------------------------------------
 
 def _clean_llm_output(text: str) -> str:
-    """Strip the two things that break ast.parse before the evaluator sees them.
-
-    The evaluator (``_strip_def_header`` + ``_trim_function_body``) already
-    handles removing the ``def`` line and docstring.  What it *cannot* handle
-    is content that is not valid Python at all:
-
-    1. ``<think>…</think>`` reasoning traces produced by DeepSeek-R1 / GPT-OSS.
-    2. Markdown code fences (`` ```python … ``` ``).
-
-    Stripping only these two things keeps the logic minimal and avoids the risk
-    of double-stripping that could silently discard valid body lines.
-    """
-    # 1. Remove <think>...</think> reasoning blocks (can span many lines).
     text = re.sub(r'<think>.*?</think>', '', text, flags=re.DOTALL)
-
-    # 2. Remove markdown fence lines (```python, ```, etc.).
-    #    Replace the whole line so we don't leave stray backtick characters
-    #    that would cause a SyntaxError.
+    fences = re.findall(r'```(?:python|py)?\s*\n(.*?)```', text, flags=re.DOTALL)
+    if fences:
+        return fences[-1].strip()
     text = re.sub(r'^```[a-zA-Z]*\s*$', '', text, flags=re.MULTILINE)
-
     return text.strip()
 
 
@@ -72,9 +57,17 @@ class CodeLlamaLLM(LLM):
 
     _SYSTEM_PROMPT = (
     "You are an expert in density functional theory. "
-    "You will be shown a Python program ending with an incomplete XC functional. "
-    "Write ONLY the body of that last function, indented with 4 spaces. "
-    "Do NOT use hardcoded numerical constants — use params[i] instead. "
+    "You will be shown Python code ending with an incomplete GGA exchange-correlation functional.\n\n"
+    "Respond in TWO parts:\n"
+    "1. First, in plain English prose (no code), explain the physical idea you want to try: "
+    "which limit, which known functional inspires you, what gradient correction. Be concise (3-6 sentences).\n"
+    "2. Then provide the function body inside a single ```python ... ``` fenced code block. "
+    "Inside the fence, write ONLY executable Python statements (e.g. assignments and a `return`). "
+    "Do NOT include the `def` line, do NOT include a docstring, do NOT include `#` comments inside the fence.\n\n"
+    "Rules for the code inside the fence:\n"
+    "- All numerical coefficients must come from params[0]..params[4]. Do not hardcode constants.\n"
+    "- Use jnp (jax.numpy) operations only.\n"
+    "- The body must produce a scalar value via `return ...`."
     )
     def __init__(
         self,
@@ -118,6 +111,7 @@ class CodeLlamaLLM(LLM):
             with urllib.request.urlopen(req, timeout=120) as resp:
                 data = json.loads(resp.read())
             raw = data.get("message", {}).get("content", "")
+            print(f'\n{"-"*60}\n[LLM RAW RESPONSE]\n{"-"*60}\n{raw}\n{"-"*60}\n[END RAW]\n{"-"*60}')
             return self._clean(raw)
         except urllib.error.URLError as e:
             print(f"[CodeLlamaLLM] Ollama request failed: {e}")
@@ -263,6 +257,12 @@ class Sampler:
                 break
 
             prompt = self._database.get_prompt()
+            system_prompt = getattr(self._llm, '_SYSTEM_PROMPT', '(no system prompt)')
+            print(f'\n{"="*60}\n[LLM SYSTEM — sample {self._sample_count}]\n{"="*60}')
+            print(system_prompt)
+            print(f'{"="*60}\n[LLM USER — sample {self._sample_count}]\n{"="*60}')
+            print(prompt.code)
+            print(f'{"="*60}')
             import os
             save_dir = os.environ.get('FUNSEARCH_SAVE_DIR', 'results_xc')
             os.makedirs(save_dir, exist_ok=True)

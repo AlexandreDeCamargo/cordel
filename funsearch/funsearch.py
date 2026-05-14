@@ -326,7 +326,7 @@ def cli() -> None:
     # --- sampling ---
     parser.add_argument('--temperature', type=float, default=0.7,
                         help='Sampling temperature (default: 0.7)')
-    parser.add_argument('--max-tokens', type=int, default=256,
+    parser.add_argument('--max-tokens', type=int, default=512,
                         help='Max tokens per completion (default: 256)')
 
     # --- stopping ---
@@ -336,9 +336,8 @@ def cli() -> None:
                         help='Stop when best score >= this value (default: -1e-2)')
 
     # --- geometry / timeout ---
-    parser.add_argument('--n-geom', type=int, default=50,
-                        help='Number of H2 geometries (default: 50). '
-                             'Use fewer (e.g. 15) on slow nodes to avoid timeouts.')
+    parser.add_argument('--n-geom', type=int, default=15,
+                        help='Number of H2 geometries (default: 2). ')
     parser.add_argument('--timeout', type=int, default=None,
                         help='Per-evaluation timeout in seconds (default: n_geom * 6 + 60)')
 

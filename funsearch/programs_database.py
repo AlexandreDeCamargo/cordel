@@ -237,7 +237,14 @@ class Island:
         for i, impl in enumerate(implementations):
             impl.name = f'{self._function_to_evolve}_v{i}'
             if i >= 1:
-                impl.docstring = f'Improved version of `{self._function_to_evolve}_v{i - 1}`.'
+                impl.docstring = (
+                    f'Improved version of `{self._function_to_evolve}_v{i - 1}`. '
+                    f'GGA exchange-correlation energy density at one grid point. '
+                    f'rho >= 0 is electron density, sigma = |grad rho|^2 >= 0. '
+                    f'Goal: minimize H2 dissociation-curve error vs FCI/6-31g. '
+                    f'Use jnp ops only; coefficients must come from params[0..4]. '
+                    f'Be physically motivated: think Slater, PBE, B88, LYP forms.'
+                )
             # Handle recursive self-calls.
             impl_str = code_manipulation.rename_function_calls(
                 str(impl), self._function_to_evolve, impl.name)
@@ -249,7 +256,14 @@ class Island:
             implementations[-1],
             name=f'{self._function_to_evolve}_v{next_v}',
             body='',
-            docstring=f'Improved version of `{self._function_to_evolve}_v{next_v - 1}`.',
+            docstring=(
+                f'Improved version of `{self._function_to_evolve}_v{next_v - 1}`. '
+                f'GGA exchange-correlation energy density at one grid point. '
+                f'rho >= 0 is electron density, sigma = |grad rho|^2 >= 0. '
+                f'Goal: minimize H2 dissociation-curve error vs FCI/6-31g. '
+                f'Use jnp ops only; coefficients must come from params[0..4]. '
+                f'Be physically motivated: think Slater, PBE, B88, LYP forms.'
+            ),
         )
         versioned.append(header)
 
