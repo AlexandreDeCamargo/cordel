@@ -3,7 +3,6 @@ from collections.abc import Mapping, Sequence
 import copy
 import dataclasses
 import logging
-import time
 from typing import Any
 
 import numpy as np
@@ -14,6 +13,14 @@ from funsearch import config as config_lib
 
 Signature = tuple[float, ...]
 ScoresPerTest = Mapping[Any, float]
+
+DEFAULT_PROMPT_DOCSTRING = (
+    'GGA exchange-correlation energy density at one grid point. '
+    'rho >= 0 is electron density, sigma = |grad rho|^2 >= 0. '
+    'Goal: minimize H2 dissociation-curve error vs FCI/6-31g. '
+    'Use jnp ops only; coefficients must come from params[0..4]. '
+    'Be physically motivated: think Slater, PBE, B88, LYP forms.'
+)
 
 
 def _softmax(logits: np.ndarray, temperature: float) -> np.ndarray:
@@ -66,10 +73,12 @@ class ProgramsDatabase:
         config: config_lib.ProgramsDatabaseConfig,
         template: code_manipulation.Program,
         function_to_evolve: str,
+        prompt_docstring: str = DEFAULT_PROMPT_DOCSTRING,
     ) -> None:
         self._config = config
         self._template = template
         self._function_to_evolve = function_to_evolve
+        self._prompt_docstring = prompt_docstring
 
         self._islands: list[Island] = [
             Island(
@@ -78,6 +87,7 @@ class ProgramsDatabase:
                 config.functions_per_prompt,
                 config.cluster_sampling_temperature_init,
                 config.cluster_sampling_temperature_period,
+                prompt_docstring,
             )
             for _ in range(config.num_islands)
         ]
@@ -86,7 +96,7 @@ class ProgramsDatabase:
             [None] * config.num_islands)
         self._best_scores_per_test_per_island: list[ScoresPerTest | None] = (
             [None] * config.num_islands)
-        self._last_reset_time: float = time.time()
+        self._prompts_since_reset: int = 0
 
     @property
     def best_score(self) -> float:
@@ -95,6 +105,10 @@ class ProgramsDatabase:
 
     def get_prompt(self) -> Prompt:
         """Returns a prompt from a randomly chosen island."""
+        if self._prompts_since_reset >= self._config.reset_period:
+            self._prompts_since_reset = 0
+            self.reset_islands()
+        self._prompts_since_reset += 1
         island_id = np.random.randint(len(self._islands))
         code, version_generated = self._islands[island_id].get_prompt()
         return Prompt(code, version_generated, island_id)
@@ -126,10 +140,6 @@ class ProgramsDatabase:
         else:
             self._register_program_in_island(program, island_id, scores_per_test)
 
-        if time.time() - self._last_reset_time > self._config.reset_period:
-            self._last_reset_time = time.time()
-            self.reset_islands()
-
     def reset_islands(self) -> None:
         """Resets the weaker half of islands, seeding them from the better half."""
         scores = np.array(self._best_score_per_island)
@@ -144,6 +154,7 @@ class ProgramsDatabase:
                 self._config.functions_per_prompt,
                 self._config.cluster_sampling_temperature_init,
                 self._config.cluster_sampling_temperature_period,
+                self._prompt_docstring,
             )
             self._best_score_per_island[island_id] = -float('inf')
             founder_id = np.random.choice(keep_ids)
@@ -178,12 +189,14 @@ class Island:
         functions_per_prompt: int,
         cluster_sampling_temperature_init: float,
         cluster_sampling_temperature_period: int,
+        prompt_docstring: str = DEFAULT_PROMPT_DOCSTRING,
     ) -> None:
         self._template = template
         self._function_to_evolve = function_to_evolve
         self._functions_per_prompt = functions_per_prompt
         self._cluster_sampling_temperature_init = cluster_sampling_temperature_init
         self._cluster_sampling_temperature_period = cluster_sampling_temperature_period
+        self._prompt_docstring = prompt_docstring
         self._clusters: dict[Signature, Cluster] = {}
         self._num_programs: int = 0
 
@@ -236,14 +249,12 @@ class Island:
         versioned: list[code_manipulation.Function] = []
         for i, impl in enumerate(implementations):
             impl.name = f'{self._function_to_evolve}_v{i}'
-            if i >= 1:
+            if impl.feedback:
+                impl.docstring = impl.feedback
+            elif i >= 1:
                 impl.docstring = (
                     f'Improved version of `{self._function_to_evolve}_v{i - 1}`. '
-                    f'GGA exchange-correlation energy density at one grid point. '
-                    f'rho >= 0 is electron density, sigma = |grad rho|^2 >= 0. '
-                    f'Goal: minimize H2 dissociation-curve error vs FCI/6-31g. '
-                    f'Use jnp ops only; coefficients must come from params[0..4]. '
-                    f'Be physically motivated: think Slater, PBE, B88, LYP forms.'
+                    + self._prompt_docstring
                 )
             # Handle recursive self-calls.
             impl_str = code_manipulation.rename_function_calls(
@@ -258,11 +269,7 @@ class Island:
             body='',
             docstring=(
                 f'Improved version of `{self._function_to_evolve}_v{next_v - 1}`. '
-                f'GGA exchange-correlation energy density at one grid point. '
-                f'rho >= 0 is electron density, sigma = |grad rho|^2 >= 0. '
-                f'Goal: minimize H2 dissociation-curve error vs FCI/6-31g. '
-                f'Use jnp ops only; coefficients must come from params[0..4]. '
-                f'Be physically motivated: think Slater, PBE, B88, LYP forms.'
+                + self._prompt_docstring
             ),
         )
         versioned.append(header)

@@ -21,6 +21,7 @@ class Function:
     body: str
     return_type: str | None = None
     docstring: str | None = None
+    feedback: str | None = None
 
     def __str__(self) -> str:
         return_type = f' -> {self.return_type}' if self.return_type else ''

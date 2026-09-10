@@ -329,6 +329,8 @@ class Evaluator:
             # sees them in future prompts.
             if 'default_args' in result_metadata:
                 new_function.args = result_metadata['default_args']
+            if 'feedback' in result_metadata:
+                new_function.feedback = result_metadata['feedback']
 
             self._database.register_program(new_function, island_id, scores_per_test)
             if self._on_register is not None:

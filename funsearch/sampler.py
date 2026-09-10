@@ -1,6 +1,7 @@
 """Sampler: queries an LLM (Ollama or vLLM) and feeds results to the evaluator."""
 import json
 import re
+import textwrap
 import urllib.request
 import urllib.error
 from collections.abc import Collection, Sequence
@@ -19,9 +20,22 @@ def _clean_llm_output(text: str) -> str:
     text = re.sub(r'<think>.*?</think>', '', text, flags=re.DOTALL)
     fences = re.findall(r'```(?:python|py)?\s*\n(.*?)```', text, flags=re.DOTALL)
     if fences:
-        return fences[-1].strip()
+        return textwrap.dedent(fences[-1]).strip()
     text = re.sub(r'^```[a-zA-Z]*\s*$', '', text, flags=re.MULTILINE)
     return text.strip()
+
+
+def _harmony_final(tokenizer, token_ids) -> str | None:
+    ids = list(token_ids)
+    channel = tokenizer.convert_tokens_to_ids('<|channel|>')
+    message = tokenizer.convert_tokens_to_ids('<|message|>')
+    for i in range(len(ids) - 1, -1, -1):
+        if ids[i] != channel or message not in ids[i + 1:]:
+            continue
+        j = ids.index(message, i + 1)
+        if tokenizer.decode(ids[i + 1:j]).strip() == 'final':
+            return tokenizer.decode(ids[j + 1:], skip_special_tokens=True).strip()
+    return None
 
 
 # ---------------------------------------------------------------------------
@@ -77,6 +91,7 @@ class CodeLlamaLLM(LLM):
         temperature: float = 0.8,
         top_p: float = 0.95,
         num_predict: int = 256,
+        system_prompt: str | None = None,
     ) -> None:
         super().__init__(samples_per_prompt)
         self._model = model
@@ -84,6 +99,8 @@ class CodeLlamaLLM(LLM):
         self._temperature = temperature
         self._top_p = top_p
         self._num_predict = num_predict
+        if system_prompt is not None:
+            self._SYSTEM_PROMPT = system_prompt
 
     def _draw_sample(self, prompt: str) -> str:
         """Calls Ollama's /api/chat and returns the assistant reply."""
@@ -112,7 +129,7 @@ class CodeLlamaLLM(LLM):
                 data = json.loads(resp.read())
             raw = data.get("message", {}).get("content", "")
             print(f'\n{"-"*60}\n[LLM RAW RESPONSE]\n{"-"*60}\n{raw}\n{"-"*60}\n[END RAW]\n{"-"*60}')
-            return self._clean(raw)
+            return raw
         except urllib.error.URLError as e:
             print(f"[CodeLlamaLLM] Ollama request failed: {e}")
             print("  Is Ollama running? Try: ollama serve")
@@ -121,9 +138,70 @@ class CodeLlamaLLM(LLM):
             print(f"[CodeLlamaLLM] Unexpected error: {e}")
             return ""
 
-    @staticmethod
-    def _clean(text: str) -> str:
-        return _clean_llm_output(text)
+
+class ClaudeLLM(LLM):
+
+    _SYSTEM_PROMPT = CodeLlamaLLM._SYSTEM_PROMPT
+
+    def __init__(
+        self,
+        samples_per_prompt: int,
+        model: str = 'claude-opus-5',
+        max_tokens: int = 16000,
+        reasoning_effort: str | None = None,
+        system_prompt: str | None = None,
+    ) -> None:
+        super().__init__(samples_per_prompt)
+        import anthropic
+        self._anthropic = anthropic
+        self._client = anthropic.Anthropic(max_retries=5)
+        self._model = model
+        self._max_tokens = max_tokens
+        self._reasoning_effort = reasoning_effort
+        self._tokens_in = 0
+        self._tokens_out = 0
+        if system_prompt is not None:
+            self._SYSTEM_PROMPT = system_prompt
+
+    def _draw_sample(self, prompt: str) -> str:
+        anthropic = self._anthropic
+        request = {
+            'model': self._model,
+            'max_tokens': self._max_tokens,
+            'system': self._SYSTEM_PROMPT,
+            'messages': [{'role': 'user', 'content': prompt}],
+            'thinking': {'type': 'adaptive'},
+            'betas': ['server-side-fallback-2026-07-01'],
+            'extra_body': {'fallbacks': 'default'},
+        }
+        if self._reasoning_effort is not None:
+            request['output_config'] = {'effort': self._reasoning_effort}
+        try:
+            response = self._client.beta.messages.create(**request)
+        except (anthropic.BadRequestError, anthropic.AuthenticationError,
+                anthropic.PermissionDeniedError, anthropic.NotFoundError):
+            raise
+        except anthropic.RateLimitError as e:
+            print(f'[ClaudeLLM] rate limited after retries: {e}')
+            return ''
+        except anthropic.APIStatusError as e:
+            print(f'[ClaudeLLM] API error {e.status_code}: {e}')
+            return ''
+        except anthropic.APIConnectionError as e:
+            print(f'[ClaudeLLM] connection failed: {e}')
+            return ''
+
+        usage = response.usage
+        self._tokens_in += usage.input_tokens
+        self._tokens_out += usage.output_tokens
+        print(f'  [claude] {response.model} stop={response.stop_reason} '
+              f'tokens in={usage.input_tokens} out={usage.output_tokens} '
+              f'(run total in={self._tokens_in} out={self._tokens_out})')
+        if response.stop_reason == 'refusal':
+            return ''
+        raw = ''.join(block.text for block in response.content if block.type == 'text')
+        print(f'\n{"-"*60}\n[LLM RAW RESPONSE]\n{"-"*60}\n{raw}\n{"-"*60}\n[END RAW]\n{"-"*60}')
+        return raw
 
 
 class VLLMLLMClass(LLM):
@@ -160,8 +238,11 @@ class VLLMLLMClass(LLM):
         reasoning_effort: str | None = None,  # "low"/"medium"/"high" for reasoning models
         max_model_len: int = 4096,            # cap KV cache — 131k default OOMs on 80GB
         gpu_memory_utilization: float = 0.90,
+        system_prompt: str | None = None,
     ) -> None:
         super().__init__(samples_per_prompt)
+        if system_prompt is not None:
+            self._SYSTEM_PROMPT = system_prompt
         try:
             from vllm import LLM as VLLMEngine, SamplingParams
         except ImportError:
@@ -179,14 +260,26 @@ class VLLMLLMClass(LLM):
             trust_remote_code=True,
         )
         self._tokenizer = self._engine.get_tokenizer()
-        self._sampling_params = SamplingParams(
-            temperature=temperature,
-            top_p=top_p,
-            top_k=top_k,
-            repetition_penalty=repetition_penalty,
-            max_tokens=max_tokens,
-            n=samples_per_prompt,   # generate all samples in one forward pass
-        )
+        self._harmony = '<|channel|>' in self._tokenizer.get_vocab()
+        if self._harmony:
+            self._sampling_params = SamplingParams(
+                temperature=temperature,
+                max_tokens=max_tokens,
+                n=samples_per_prompt,
+            )
+            if max_tokens < 4096:
+                print(f'[VLLMLLMClass] WARNING: {model} reasons before it answers, and '
+                      f'max_tokens={max_tokens} will likely cut that reasoning off. '
+                      'Use --max-tokens 8192.')
+        else:
+            self._sampling_params = SamplingParams(
+                temperature=temperature,
+                top_p=top_p,
+                top_k=top_k,
+                repetition_penalty=repetition_penalty,
+                max_tokens=max_tokens,
+                n=samples_per_prompt,   # generate all samples in one forward pass
+            )
 
     def draw_samples(self, prompt: str) -> Collection[str]:
         """Batch all n samples in a single forward pass."""
@@ -204,11 +297,20 @@ class VLLMLLMClass(LLM):
             # fallback for models without a registered chat template
             full_prompt = f"{self._SYSTEM_PROMPT}\n\n{messages[-1]['content']}"
         outputs = self._engine.generate([full_prompt], self._sampling_params)
-        return [self._clean(o.text) for o in outputs[0].outputs]
-
-    @staticmethod
-    def _clean(text: str) -> str:
-        return _clean_llm_output(text)
+        if not self._harmony:
+            return [o.text for o in outputs[0].outputs]
+        answers = []
+        for o in outputs[0].outputs:
+            final = _harmony_final(self._tokenizer, o.token_ids)
+            if final is None:
+                print(f'  [vllm] no final answer after {len(o.token_ids)} tokens '
+                      f'(finish={o.finish_reason}); raise --max-tokens if this repeats')
+                answers.append('')
+                continue
+            print(f'  [vllm] {len(o.token_ids)} tokens (finish={o.finish_reason})')
+            print(f'\n{"-"*60}\n[LLM RAW RESPONSE]\n{"-"*60}\n{final}\n{"-"*60}\n[END RAW]\n{"-"*60}')
+            answers.append(final)
+        return answers
 
 
 # ---------------------------------------------------------------------------
@@ -279,13 +381,14 @@ class Sampler:
                     f.write(f'\n--- END RESPONSE ---\n')
 
             for raw in raw_samples:
-                if not raw.strip():
+                code = _clean_llm_output(raw)
+                if not code.strip():
                     print(f'  [sampler] SKIP: LLM returned empty response')
                     continue
 
                 self._sample_count += 1
                 chosen = np.random.choice(self._evaluators)
-                chosen.analyse(raw, prompt.island_id, prompt.version_generated)
+                chosen.analyse(code, prompt.island_id, prompt.version_generated)
 
                 # Re-check after each individual sample.
                 if self._max_samples is not None and self._sample_count >= self._max_samples:
