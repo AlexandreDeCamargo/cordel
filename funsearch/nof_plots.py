@@ -157,7 +157,8 @@ def _runtime_scan(st):
     grid = np.linspace(st['r_range'][0], st['r_range'][1], st['n_geom'])
     n_data, rdm2, _, r_values, e_fci, _, ints = nof_scf.compute_scan(
         molecule=st['molecule'], basis=st['basis'], r_values=grid[_window(grid, st)],
-        use_mom=st.get('use_mom', True), verbose=False, with_integrals=True)
+        use_mom=st.get('use_mom', True), verbose=False, with_integrals=True,
+        live_tol=st['live_tol'])
     return n_data, rdm2, r_values, e_fci, ints
 
 

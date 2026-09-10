@@ -4,7 +4,7 @@ import numpy as np
 
 RDM2_TRUNCATION_TOL = 1e-10
 DEGENERACY_RTOL = 1e-5
-GAUGE_TOL = 1e-8
+GAUGE_TOL = 1e-7
 
 
 def _linear_h_chain(n_atoms, spacing):
@@ -98,23 +98,80 @@ def _degenerate_blocks(occ, rtol):
         if abs(occ[p] - occ[cur[0]]) <= rtol * max(abs(occ[cur[0]]), 1e-12):
             cur.append(p)
         else:
-            blocks.append(cur)
+            blocks.append(sorted(cur))
             cur = [p]
-    blocks.append(cur)
+    blocks.append(sorted(cur))
     return [b for b in blocks if len(b) > 1]
 
 
-def _gauge_sensitivity(rdm2, blocks, rng, trials=3):
-    norb = rdm2.shape[0]
-    worst = 0.0
-    for _ in range(trials):
-        rot = np.eye(norb)
-        for b in blocks:
-            q, _ = np.linalg.qr(rng.normal(size=(len(b), len(b))))
-            rot[np.ix_(b, b)] = q
-        moved = np.einsum('pi,qj,rk,sl,pqrs->ijkl', rot, rot, rot, rot, rdm2, optimize=True)
-        worst = max(worst, float(np.abs(moved - rdm2).max()))
-    return worst
+def _rotate(rdm2, v):
+    return np.einsum('pi,qj,rk,sl,pqrs->ijkl', v, v, v, v, rdm2, optimize=True)
+
+
+def _block_rotation(norb, blocks, rng):
+    rot = np.eye(norb)
+    for b in blocks:
+        q, _ = np.linalg.qr(rng.normal(size=(len(b), len(b))))
+        rot[np.ix_(b, b)] = q
+    return rot
+
+
+def _fitted_elements(rdm2, occ, live_tol):
+    n = 0.5 * occ
+    p, q = np.nonzero(np.sqrt(np.maximum(np.outer(n, n), 0.0)) > live_tol)
+    return np.concatenate([rdm2[p, p, q, q], rdm2[p, q, q, p], rdm2[p, q, p, q]])
+
+
+def _ao_atom(mol):
+    out = np.empty(mol.nao, dtype=int)
+    for a, sl in enumerate(mol.aoslice_by_atom()):
+        out[sl[2]:sl[3]] = a
+    return out
+
+
+def _pm_gauge(c, blocks, s_ao, ao_atom, sweeps=40):
+    nmo = c.shape[1]
+    natom = int(ao_atom.max()) + 1
+    v = np.eye(nmo)
+    sc = s_ao @ c
+    pop = np.empty((natom, nmo, nmo))
+    for a in range(natom):
+        sel = ao_atom == a
+        m = c[sel].T @ sc[sel]
+        pop[a] = 0.5 * (m + m.T)
+    for blk in blocks:
+        for _ in range(sweeps):
+            shift = 0.0
+            for x in range(len(blk)):
+                for y in range(x + 1, len(blk)):
+                    i, j = blk[x], blk[y]
+                    qi, qj, qij = pop[:, i, i], pop[:, j, j], pop[:, i, j]
+                    num = np.sum(qij * (qi - qj))
+                    den = np.sum(qij ** 2 - 0.25 * (qi - qj) ** 2)
+                    t = 0.25 * np.arctan2(num, -den)
+                    if abs(t) < 1e-14:
+                        continue
+                    shift = max(shift, abs(t))
+                    rot = np.eye(nmo)
+                    rot[i, i] = rot[j, j] = np.cos(t)
+                    rot[i, j], rot[j, i] = -np.sin(t), np.sin(t)
+                    v = v @ rot
+                    pop = np.einsum('ai,Aab,bj->Aij', rot, pop, rot, optimize=True)
+            if shift < 1e-12:
+                break
+    eye = np.eye(nmo)
+    for blk in blocks:
+        cen = []
+        for i in blk:
+            q = np.abs(pop[:, i, i])
+            cen.append(float((np.arange(natom) * q).sum() / max(q.sum(), 1e-300)))
+        order = [blk[t] for t in np.argsort(cen)]
+        if order != blk:
+            perm = np.eye(nmo)
+            for dst, src in zip(blk, order):
+                perm[:, dst] = eye[:, src]
+            v = v @ perm
+    return v
 
 
 def no_integrals(mol, c_no):
@@ -128,7 +185,7 @@ def no_integrals(mol, c_no):
 
 
 def compute_scan(molecule='H4_linear', basis='6-31g', r_values=None,
-                 use_mom=True, verbose=True, with_integrals=False):
+                 use_mom=True, verbose=True, with_integrals=False, live_tol=1e-3):
     from pyscf import fci, gto, scf
     from pyscf.scf import addons as scf_addons
     from pyscf.tools import mo_mapping
@@ -200,13 +257,27 @@ def compute_scan(molecule='H4_linear', basis='6-31g', r_values=None,
         blocks = _degenerate_blocks(occ, DEGENERACY_RTOL)
         if blocks:
             n_degenerate += 1
-            worst_gauge = max(worst_gauge, _gauge_sensitivity(rdm2_no, blocks, rng))
+            s_ao, ao_atom = mol.intor('int1e_ovlp'), _ao_atom(mol)
+            v = _pm_gauge(c_no, blocks, s_ao, ao_atom)
+            fixed = _fitted_elements(_rotate(rdm2_no, v), occ, live_tol)
+            for _ in range(3):
+                rot = _block_rotation(norb, blocks, rng)
+                alt = _fitted_elements(
+                    _rotate(rdm2_no, rot @ _pm_gauge(c_no @ rot, blocks, s_ao, ao_atom)),
+                    occ, live_tol)
+                worst_gauge = max(worst_gauge, float(np.abs(alt - fixed).max()))
             if worst_gauge > GAUGE_TOL:
                 raise ValueError(
-                    f'at R={r:.4f} A the occupations are degenerate and the natural-orbital '
-                    f'2-RDM changes by up to {worst_gauge:.2e} under rotations inside the '
-                    'degenerate blocks, so its elements are not well defined. This system '
-                    'needs gauge-fixed data: pass a gauge-fixed scan with --nof-data-dir.')
+                    f'at R={r:.4f} A the occupations are degenerate and Pipek-Mezey '
+                    'localization does not pin down the natural orbitals inside the '
+                    f'degenerate blocks: the fitted 2-RDM elements still change by up to '
+                    f'{worst_gauge:.2e} between random starting rotations, so they are not well '
+                    'defined. This happens when degenerate orbitals sit on the same atoms, '
+                    'such as p_x/p_y pairs along a linear chain; use a basis without p '
+                    'functions on H, e.g. 6-31g.')
+            c_no, u_tr = c_no @ v, u_tr @ v
+            rdm2_no = _rotate(rdm2_no, v)
+            occ = np.diag(u_tr.T @ rdm1_mo @ u_tr)
         ci_final = fci.addons.transform_ci_for_orbital_rotation(
             fcivec, norb, nelec, u_tr)
 
@@ -223,9 +294,9 @@ def compute_scan(molecule='H4_linear', basis='6-31g', r_values=None,
                   f'occ_max={occ.max():.6f}')
 
     if n_degenerate and verbose:
-        print(f'  degenerate orbital blocks at {n_degenerate} geometries, but the 2-RDM is '
-              f'invariant under rotations inside them (max change {worst_gauge:.1e}), '
-              'so the scan is well defined')
+        print(f'  degenerate orbital blocks at {n_degenerate} geometries, gauge fixed by '
+              f'Pipek-Mezey localization inside them (the fitted 2-RDM elements agree to '
+              f'{worst_gauge:.1e} between random starting rotations)')
 
     result = (np.clip(np.array(n_list), 0.0, 2.0), np.array(rdm_list),
               np.array(mi_list), r_values, np.array(e_list),

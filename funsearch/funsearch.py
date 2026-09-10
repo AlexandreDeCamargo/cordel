@@ -702,8 +702,7 @@ def cli() -> None:
                         help='Disable sequential MOM in the SCF scan (nof)')
     parser.add_argument('--nof-data-dir', default=None,
                         help='Read a precomputed SyNOF scan directory instead of '
-                             'running FCI here; use a gauge-fixed scan for systems with '
-                             'degenerate orbitals such as H4_2H2 (nof, default: compute)')
+                             'running FCI here (nof, default: compute)')
     parser.add_argument('--nof-seeds', choices=sorted(NOF_SEED_SETS), default='strong',
                         help='strong: seed the islands with the known functional '
                              'form  |  minimal: start only from the dummy body so '

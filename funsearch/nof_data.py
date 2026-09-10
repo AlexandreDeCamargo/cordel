@@ -176,7 +176,8 @@ def precompute_nof_reference(
               f'R = [{r_range[0]}, {r_range[1]}], window [{rmin}, {rmax}], '
               f'MOM {"on" if use_mom else "off"})...')
         n_data, rdm2, mi, r_values, e_fci, degeneracy = nof_scf.compute_scan(
-            molecule=molecule, basis=basis, r_values=grid[keep], use_mom=use_mom)
+            molecule=molecule, basis=basis, r_values=grid[keep], use_mom=use_mom,
+            live_tol=live_tol)
         print(f'  E_FCI from {e_fci.min():.8f} to {e_fci.max():.8f} Ha')
 
     print(f'  smallest relative occupation gap: {degeneracy:.3e}')
