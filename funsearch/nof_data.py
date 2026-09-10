@@ -47,7 +47,7 @@ def _load_scan(calc_dir):
     rdm2 = np.array([np.load(rdm[d]) for d in dirs])
     mi = np.array([np.load(mut[d]) for d in dirs])
     r_values = np.array([_r_of_dir(d) for d in dirs], dtype=np.float64)
-    return n_data, rdm2, mi, r_values
+    return n_data, rdm2, mi, r_values, dirs
 
 
 def _hf_rdm2(n_data):
@@ -147,7 +147,7 @@ def precompute_nof_reference(
     calc_dir: str | None = None,
 ) -> dict:
     if calc_dir is not None:
-        n_data, rdm2, mi, r_values = _load_scan(calc_dir)
+        n_data, rdm2, mi, r_values, _ = _load_scan(calc_dir)
         print(f'Loading 2-RDM scan from {calc_dir}')
         print(f'  {len(r_values)} geometries, {n_data.shape[1]} orbitals, '
               f'R in [{np.nanmin(r_values):.3f}, {np.nanmax(r_values):.3f}]')

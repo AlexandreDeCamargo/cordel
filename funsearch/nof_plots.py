@@ -1,6 +1,7 @@
 import glob
 import json
 import os
+import re
 import sys
 
 import matplotlib
@@ -93,23 +94,19 @@ def _plot_trajectory(rows, label, path):
     return path
 
 
-def _plot_cumulant(k, r_values, targets, best, start, npair, label, path):
-    ngeo = len(r_values)
-    single = npair == 1
+def _plot_element(k, p, q, r_values, target, best, start, fitted, tol, label, path):
     name = BLOCKS[k][1]
+    err = float(np.nanmax(np.abs(best - target)))
     fig, ax = plt.subplots(figsize=(8, 6))
-    for j in range(npair):
-        sl = slice(j * ngeo, (j + 1) * ngeo)
-        first = j == 0
-        if single:
-            ax.plot(r_values, start[sl, k], '--', color=GRAY, lw=1.5,
-                    label='starting function (fitted)')
-        ax.plot(r_values, best[sl, k], '-', color=RED, lw=2 if single else 1.2,
-                label='discovered functional' if first else None)
-        ax.plot(r_values, targets[sl, k], 'o', mfc='none', mec='black',
-                ms=5 if single else 3, mew=0.8, label='FCI' if first else None)
-    pairs_note = '' if single else f'  ({npair} orbital pairs overlaid)'
-    ax.set_title(f'{label}: {name} vs FCI{pairs_note}', fontsize=11)
+    if not fitted.all():
+        ax.fill_between(r_values, 0, 1, where=~fitted, step='mid', color=GRAY, alpha=0.15,
+                        transform=ax.get_xaxis_transform(), lw=0,
+                        label=rf'not fitted: $\sqrt{{n_p n_q}} \leq$ {tol:g}')
+    ax.plot(r_values, start, '--', color=GRAY, lw=1.5, label='starting function (fitted)')
+    ax.plot(r_values, best, '-', color=RED, lw=2, label='discovered functional')
+    ax.plot(r_values, target, 'o', mfc='none', mec='black', ms=5, mew=0.8, label='FCI')
+    ax.set_title(f'{label}: {name} for orbitals (p, q) = ({p}, {q})\n'
+                 f'max |discovered - FCI| = {err:.1e}', fontsize=11)
     ax.set_xlabel('R (Å)', fontsize=12)
     ax.set_ylabel(f'{name}  (pair-normalized)', fontsize=12)
     ax.grid(True, alpha=0.2)
@@ -147,23 +144,53 @@ def _plot_energy(r_values, e_fci, e_best, e_start, label, path):
     return path
 
 
+def _window(r_values, st):
+    keep = np.ones(len(r_values), dtype=bool)
+    if st['rmin'] is not None:
+        keep &= r_values >= st['rmin']
+    if st['rmax'] is not None:
+        keep &= r_values <= st['rmax']
+    return keep
+
+
+def _runtime_scan(st):
+    grid = np.linspace(st['r_range'][0], st['r_range'][1], st['n_geom'])
+    n_data, rdm2, _, r_values, e_fci, _, ints = nof_scf.compute_scan(
+        molecule=st['molecule'], basis=st['basis'], r_values=grid[_window(grid, st)],
+        use_mom=st.get('use_mom', True), verbose=False, with_integrals=True)
+    return n_data, rdm2, r_values, e_fci, ints
+
+
+def _stored_scan(st):
+    from pyscf import gto
+    n_data, rdm2, _, r_values, dirs = nof_data._load_scan(st['calc_dir'])
+    keep = _window(r_values, st)
+    n_data, rdm2, r_values = n_data[keep], rdm2[keep], r_values[keep]
+    dirs = [d for d, k in zip(dirs, keep) if k]
+    ints, e_fci = [], []
+    try:
+        for d in dirs:
+            with open(glob.glob(os.path.join(d, '*.py'))[0]) as f:
+                atom = re.search(r'atom\s*=\s*"""(.*?)"""', f.read(), re.DOTALL).group(1)
+            mol = gto.M(atom=atom, basis=st['basis'], unit='Angstrom', verbose=0)
+            c_no = np.load(glob.glob(os.path.join(d, '*_C_no.npy'))[0])
+            ints.append(nof_scf.no_integrals(mol, c_no))
+            e_fci.append(float(np.load(glob.glob(os.path.join(d, '*_energies.npy'))[0])[1]))
+    except (IndexError, AttributeError, OSError) as e:
+        print(f'  energy plot skipped: the stored scan lacks orbitals, energies or '
+              f'the geometry script ({type(e).__name__})')
+        return n_data, rdm2, r_values, None, None
+    return n_data, rdm2, r_values, np.array(e_fci), ints
+
+
 def plot_run(run_dir):
     rows, st = _load_run(run_dir)
     label = f"{st['molecule']}/{st['basis']}"
     paths = [_plot_trajectory(rows, label, os.path.join(run_dir, 'search_trajectory.png'))]
     if st.get('calc_dir'):
-        print('  cumulant and energy plots need the runtime FCI scan; skipped for a --nof-data-dir run')
-        return paths
-
-    grid = np.linspace(st['r_range'][0], st['r_range'][1], st['n_geom'])
-    keep = np.ones(len(grid), dtype=bool)
-    if st['rmin'] is not None:
-        keep &= grid >= st['rmin']
-    if st['rmax'] is not None:
-        keep &= grid <= st['rmax']
-    n_data, rdm2, _, r_values, e_fci, _, ints = nof_scf.compute_scan(
-        molecule=st['molecule'], basis=st['basis'], r_values=grid[keep],
-        use_mom=st.get('use_mom', True), verbose=False, with_integrals=True)
+        n_data, rdm2, r_values, e_fci, ints = _stored_scan(st)
+    else:
+        n_data, rdm2, r_values, e_fci, ints = _runtime_scan(st)
 
     features, _, targets, pair_ids, ls, _ = nof_data._build_rows(n_data, rdm2, st['pairs'])
     targets = targets.copy()
@@ -172,10 +199,28 @@ def plot_run(run_dir):
     best, start = max(rows, key=lambda r: r['score']), rows[0]
     pred_best = _predict(best['func_str'], best['params_opt'], features, live)
     pred_start = _predict(start['func_str'], start['params_opt'], features, live)
-    npair = len(pair_ids) // len(r_values)
-    for k, (letter, _) in enumerate(BLOCKS):
-        paths.append(_plot_cumulant(k, r_values, targets, pred_best, pred_start, npair, label,
-                                    os.path.join(run_dir, f'cumulant_{letter}_vs_R.png')))
+    ngeo, norb = n_data.shape
+    npair = len(pair_ids) // ngeo
+    width = len(str(norb - 1))
+    folders = [os.path.join(run_dir, f'cumulant_{letter}') for letter, _ in BLOCKS]
+    for folder in folders:
+        os.makedirs(folder, exist_ok=True)
+    shown = 0
+    for j in range(npair):
+        sl = slice(j * ngeo, (j + 1) * ngeo)
+        if not live[sl].any():
+            continue
+        shown += 1
+        p, q = divmod(int(pair_ids[j * ngeo]), norb)
+        for k, (letter, _) in enumerate(BLOCKS):
+            _plot_element(k, p, q, r_values, targets[sl, k], pred_best[sl, k], pred_start[sl, k],
+                          live[sl], st['live_tol'], label,
+                          os.path.join(folders[k], f'{letter}_{p:0{width}d}_{q:0{width}d}.png'))
+    print(f'  element plots: {shown} of {npair} orbital pairs, the rest never pass the live '
+          f'threshold and were not fitted')
+    paths.extend(folders)
+    if ints is None:
+        return paths
 
     e_check = _energies(ints, n_data, rdm2)
     e_best = _energies(ints, n_data, _rebuild(rdm2, n_data, pred_best, pair_ids, ls))

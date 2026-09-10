@@ -13,8 +13,15 @@ def _linear_h_chain(n_atoms, spacing):
                      for i in range(n_atoms))
 
 
+def _two_h2(bond, separation):
+    x, z = 0.5 * bond, 0.5 * separation
+    return (f'H  {-x}  0.000000  {-z}\nH  {x}  0.000000  {-z}\n'
+            f'H  {-x}  0.000000  {z}\nH  {x}  0.000000  {z}')
+
+
 GEOMETRIES = {
     'H4_linear': lambda r: _linear_h_chain(4, r),
+    'H4_2H2': lambda r: _two_h2(r, 8.0),
     'H6_linear': lambda r: _linear_h_chain(6, r),
     'H2': lambda r: f'H  0.000000  0.000000  0.000000\nH  0.000000  0.000000  {r:.6f}',
 }
@@ -110,9 +117,19 @@ def _gauge_sensitivity(rdm2, blocks, rng, trials=3):
     return worst
 
 
+def no_integrals(mol, c_no):
+    from pyscf import ao2mo
+    norb = c_no.shape[1]
+    return {
+        'h1': c_no.T @ mol.intor('int1e_kin') @ c_no + c_no.T @ mol.intor('int1e_nuc') @ c_no,
+        'eri': ao2mo.restore(1, ao2mo.kernel(mol, c_no), norb),
+        'e_nuc': float(mol.energy_nuc()),
+    }
+
+
 def compute_scan(molecule='H4_linear', basis='6-31g', r_values=None,
                  use_mom=True, verbose=True, with_integrals=False):
-    from pyscf import ao2mo, fci, gto, scf
+    from pyscf import fci, gto, scf
     from pyscf.scf import addons as scf_addons
     from pyscf.tools import mo_mapping
 
@@ -184,6 +201,12 @@ def compute_scan(molecule='H4_linear', basis='6-31g', r_values=None,
         if blocks:
             n_degenerate += 1
             worst_gauge = max(worst_gauge, _gauge_sensitivity(rdm2_no, blocks, rng))
+            if worst_gauge > GAUGE_TOL:
+                raise ValueError(
+                    f'at R={r:.4f} A the occupations are degenerate and the natural-orbital '
+                    f'2-RDM changes by up to {worst_gauge:.2e} under rotations inside the '
+                    'degenerate blocks, so its elements are not well defined. This system '
+                    'needs gauge-fixed data: pass a gauge-fixed scan with --nof-data-dir.')
         ci_final = fci.addons.transform_ci_for_orbital_rotation(
             fcivec, norb, nelec, u_tr)
 
@@ -192,23 +215,13 @@ def compute_scan(molecule='H4_linear', basis='6-31g', r_values=None,
         mi_list.append(_mutual_information(ci_final, norb, nelec))
         e_list.append(float(e_fci))
         if with_integrals:
-            int_list.append({
-                'h1': c_no.T @ mf.get_hcore() @ c_no,
-                'eri': ao2mo.restore(1, ao2mo.kernel(mol, c_no), norb),
-                'e_nuc': float(mol.energy_nuc()),
-            })
+            int_list.append(no_integrals(mol, c_no))
         mol_prev, c_mo_prev, c_no_prev = mol, mf.mo_coeff, c_no
 
         if verbose and (idx % 10 == 0 or idx == len(r_values) - 1):
             print(f'  R={r:.4f} A  E_FCI={e_fci:.8f} Ha  '
                   f'occ_max={occ.max():.6f}')
 
-    if worst_gauge > GAUGE_TOL:
-        raise ValueError(
-            f'occupations degenerate to {worst_degeneracy:.3e} and the natural-orbital '
-            f'2-RDM changes by up to {worst_gauge:.2e} under rotations inside the '
-            'degenerate blocks, so its elements are not well defined; this scan needs '
-            'gauge fixing before it can be fitted.')
     if n_degenerate and verbose:
         print(f'  degenerate orbital blocks at {n_degenerate} geometries, but the 2-RDM is '
               f'invariant under rotations inside them (max change {worst_gauge:.1e}), '
