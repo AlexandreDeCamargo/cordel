@@ -1,8 +1,8 @@
 import numpy as np
 
 
-def _predict(g_func, params, a, b):
-    out = g_func(a, b, np.asarray(params, dtype=np.float64))
+def _predict(g_func, params, a, b, c):
+    out = g_func(a, b, c, np.asarray(params, dtype=np.float64))
     if not isinstance(out, (tuple, list)) or len(out) != 3:
         raise ValueError('expected a tuple of three arrays')
     cols = []
@@ -23,13 +23,22 @@ def _bound_residual(pred, a, b):
     return float(np.mean(v1 ** 2 + v2 ** 2))
 
 
-def _used_params(g_func, params, a, b, pred):
+def _errors(pred, targets, scales, masks):
+    return np.array([np.mean(np.abs(pred[m] - targets[m]), axis=0) / s
+                     for m, s in zip(masks, scales)])
+
+
+def _violation(pred, a, b, masks):
+    return float(np.mean([_bound_residual(pred[m], a[m], b[m]) for m in masks]))
+
+
+def _used_params(g_func, params, a, b, c, pred):
     used = []
     for i in range(len(params)):
         q = np.array(params, dtype=np.float64)
         q[i] += 1.0
         try:
-            used.append(not np.allclose(_predict(g_func, q, a, b), pred))
+            used.append(not np.allclose(_predict(g_func, q, a, b, c), pred))
         except Exception:
             used.append(True)
     return used
@@ -47,18 +56,20 @@ def evaluate(g_func, data: dict) -> tuple:
     feats = np.asarray(data['features'], dtype=np.float64)
     targets = np.asarray(data['targets'], dtype=np.float64)
     scales = np.asarray(data['scales'], dtype=np.float64)
-    a, b = feats[:, 0], feats[:, 1]
+    system = np.asarray(data['system'])
+    masks = [system == s for s in range(len(scales))]
+    a, b, c = feats[:, 0], feats[:, 1], feats[:, 2]
 
     rng = np.random.default_rng(0)
 
     def loss(p):
         p = np.clip(p, -1e4, 1e4)
         try:
-            pred = _predict(g_func, p, a, b)
+            pred = _predict(g_func, p, a, b, c)
         except ValueError:
             return 1e10
-        err = float(np.mean(np.mean(np.abs(pred - targets), axis=0) / scales))
-        return err + penalty_w * _bound_residual(pred, a, b)
+        err = float(np.mean(_errors(pred, targets, scales, masks)))
+        return err + penalty_w * _violation(pred, a, b, masks)
 
     best = None
     for k in range(n_restarts):
@@ -71,19 +82,24 @@ def evaluate(g_func, data: dict) -> tuple:
         best = polish
     params_opt = np.clip(best.x, -1e4, 1e4)
 
-    pred = _predict(g_func, params_opt, a, b)
-    per_block = np.mean(np.abs(pred - targets), axis=0) / scales
+    pred = _predict(g_func, params_opt, a, b, c)
+    per_block = _errors(pred, targets, scales, masks)
     err = float(np.mean(per_block))
-    viol = _bound_residual(pred, a, b)
+    viol = _violation(pred, a, b, masks)
     score = -(err + penalty_w * viol)
-    used = _used_params(g_func, params_opt, a, b, pred)
+    used = _used_params(g_func, params_opt, a, b, c, pred)
 
     p_str = ', '.join(f'{v:.8g}' for v in params_opt)
-    blocks = ', '.join(f'{v:.4f}' for v in per_block)
-    print(f'  [result] rel_err={err:.6f}  blocks=[{blocks}]  '
+    lists = ['[' + ', '.join(f'{v:.4f}' for v in row) + ']' for row in per_block]
+    if len(lists) == 1:
+        blocks = f'output errors={lists[0]}'
+    else:
+        blocks = 'output errors per dataset: ' + '  '.join(
+            f'{i + 1} {row}' for i, row in enumerate(lists))
+    print(f'  [result] rel_err={err:.6f}  {blocks}  '
           f'bound_viol={viol:.4e}  score={score:.6f}  p*=[{p_str}]  iters={best.nit}')
     fitted = ', '.join(f'{v:.4g}' if u else 'unused' for v, u in zip(params_opt, used))
-    feedback = (f'score={score:.4g}  output errors=[{blocks}]  '
+    feedback = (f'score={score:.4g}  {blocks}  '
                 f'inequality penalty={viol:.2g}  fitted params=[{fitted}]')
     return score, {'params_opt': params_opt.tolist(), 'rel_err': err,
                    'per_block': per_block.tolist(), 'bound_viol': viol,
@@ -91,5 +107,5 @@ def evaluate(g_func, data: dict) -> tuple:
 
 
 @funsearch.evolve
-def g(a: np.ndarray, b: np.ndarray, params: np.ndarray) -> tuple:
+def g(a: np.ndarray, b: np.ndarray, c: np.ndarray, params: np.ndarray) -> tuple:
     return (params[0] * a, params[1] * b, params[2] * (a + b))

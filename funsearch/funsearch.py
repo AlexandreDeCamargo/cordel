@@ -492,8 +492,8 @@ NOF_SEEDS_MINIMAL = []
 NOF_SEED_SETS = {'strong': NOF_SEEDS, 'minimal': NOF_SEEDS_MINIMAL}
 
 NOF_PROMPT_DOCSTRING = (
-    'Vectorized function of arrays a, b in [0, 1] returning a tuple of three '
-    'arrays of the same shape. Scored by relative error against three hidden '
+    'Vectorized function of arrays a, b in [0, 1] and c in [0, 1) returning a '
+    'tuple of three arrays of the same shape. Scored by relative error against three hidden '
     'targets plus an inequality penalty; params[0..4] are fitted automatically. '
     'All three targets vanish as a*b goes to zero. Fractional powers are worth '
     'trying. Guard divisions and roots (e.g. np.sqrt(np.maximum(a * b, 0.0))).'
@@ -501,11 +501,12 @@ NOF_PROMPT_DOCSTRING = (
 
 NOF_SYSTEM_PROMPT = (
     "You will be shown Python code ending with an incomplete function that maps "
-    "two numpy arrays (a, b) and a parameter vector params to a tuple of three "
-    "output arrays. Each earlier version has a docstring with its results: the "
-    "score (higher is better, 0 is perfect), the relative error of each of the "
-    "three outputs, an inequality penalty, and the fitted value of every "
-    "parameter it uses.\n\n"
+    "three numpy arrays (a, b, c) and a parameter vector params to a tuple of "
+    "three output arrays. Each earlier version has a docstring with its results: "
+    "the score (higher is better, 0 is perfect), the relative error of each of "
+    "the three outputs, an inequality penalty, and the fitted value of every "
+    "parameter it uses. When the rows come from several datasets the errors are "
+    "listed per dataset, and one set of params must fit every dataset at once.\n\n"
     "How params work:\n"
     "- params[0] to params[4] are five free constants, fitted automatically to "
     "minimise the error. Write the shape of the function; all numeric "
@@ -524,8 +525,8 @@ NOF_SYSTEM_PROMPT = (
     "beginning of a line, not indented and not inside a list. Write only "
     "executable statements and a return: no def line, docstring, or comments.\n\n"
     "Rules for the code:\n"
-    "- a and b are arrays in [0, 1]; return a tuple of exactly three arrays, "
-    "each the same shape as a.\n"
+    "- a and b are arrays in [0, 1] and c is an array in [0, 1); return a tuple "
+    "of exactly three arrays, each the same shape as a.\n"
     "- Use np (numpy) operations only.\n"
     "- Guard divisions and roots, e.g. np.sqrt(np.maximum(a * b, 0.0)).\n\n"
     "Hints about the search space, not the answer:\n"
@@ -547,7 +548,7 @@ def run_nof(
     max_model_len: int = 4096,
     gpu_memory_utilization: float = 0.90,
     save_dir: str | None = None,
-    molecule: str = nof_data.DEFAULT_MOLECULE,
+    molecules: list[str] | None = None,
     basis: str = nof_data.DEFAULT_BASIS,
     r_range: tuple[float, float] = nof_data.DEFAULT_R_RANGE,
     n_geom: int = nof_data.DEFAULT_N_GEOM,
@@ -559,26 +560,29 @@ def run_nof(
     seed_set: str = 'strong',
     timeout_seconds: int = 120,
 ) -> None:
+    molecules = molecules or [nof_data.DEFAULT_MOLECULE]
     if save_dir is None:
         stamp = datetime.now().strftime('%Y%m%d_%H%M%S')
-        save_dir = os.path.join('nof_results', f'{molecule}_{basis}_{seed_set}_{stamp}')
+        save_dir = os.path.join('nof_results',
+                                f"{'+'.join(molecules)}_{basis}_{seed_set}_{stamp}")
 
     spec_path = os.path.join(os.path.dirname(__file__), 'nof_spec.py')
     with open(spec_path) as f:
         specification = f.read()
 
-    data = nof_data.precompute_nof_reference(
+    systems = [nof_data.precompute_nof_reference(
         molecule=molecule, basis=basis, r_range=r_range, n_geom=n_geom,
         rmin=rmin, rmax=rmax, live_tol=live_tol, use_mom=use_mom,
-        calc_dir=calc_dir)
+        calc_dir=calc_dir) for molecule in molecules]
+    data = nof_data.stack_systems(systems)
     inputs = [(data,)]
     config = config_lib.Config()
 
     if save_dir:
         os.makedirs(save_dir, exist_ok=True)
         with open(os.path.join(save_dir, 'nof_settings.json'), 'w') as f:
-            json.dump({
-                'molecule': molecule,
+            json.dump({'seed_set': seed_set, 'systems': [{
+                'molecule': s['molecule'],
                 'basis': basis,
                 'r_range': list(r_range),
                 'n_geom': n_geom,
@@ -587,12 +591,11 @@ def run_nof(
                 'live_tol': live_tol,
                 'use_mom': use_mom,
                 'calc_dir': calc_dir,
-                'seed_set': seed_set,
-                'r_values': data['r_values'].tolist(),
-                'n_rows': int(data['features'].shape[0]),
-                'pairs': data['pairs'],
-                'scales': data['scales'].tolist(),
-            }, f, indent=2)
+                'r_values': s['r_values'].tolist(),
+                'n_rows': int(s['features'].shape[0]),
+                'pairs': s['pairs'],
+                'scales': s['scales'].tolist(),
+            } for s in systems]}, f, indent=2)
 
     main(
         specification=specification,
@@ -685,9 +688,11 @@ def cli() -> None:
                         help='RNG seed for reference potentials (ke, default: 0)')
 
     # --- nof problem ---
-    parser.add_argument('--nof-molecule', default=nof_data.DEFAULT_MOLECULE,
+    parser.add_argument('--nof-molecule', nargs='+', default=[nof_data.DEFAULT_MOLECULE],
                         choices=sorted(nof_scf.GEOMETRIES),
-                        help='Geometry scanned by FCI (nof, default: H4_linear)')
+                        help='Geometries scanned by FCI; several names fit one functional '
+                             'with one set of params to all of them jointly (nof, default: '
+                             'H4_linear)')
     parser.add_argument('--nof-basis', default=nof_data.DEFAULT_BASIS,
                         help='Basis set (nof, default: 6-31g)')
     parser.add_argument('--nof-n-geom', type=int, default=nof_data.DEFAULT_N_GEOM,
@@ -724,6 +729,9 @@ def cli() -> None:
         args.max_tokens = 16000 if args.backend == 'claude' else 512
 
     if args.problem == 'nof':
+        if args.nof_data_dir is not None and len(args.nof_molecule) > 1:
+            parser.error('--nof-data-dir reads one stored scan, so it takes a single '
+                         '--nof-molecule')
         run_nof(
             max_samples=args.max_samples,
             target_score=args.target_score,
@@ -737,7 +745,7 @@ def cli() -> None:
             max_model_len=args.max_model_len,
             gpu_memory_utilization=args.gpu_memory_utilization,
             save_dir=args.save_dir,
-            molecule=args.nof_molecule,
+            molecules=args.nof_molecule,
             basis=args.nof_basis,
             n_geom=args.nof_n_geom,
             rmin=args.nof_rmin,

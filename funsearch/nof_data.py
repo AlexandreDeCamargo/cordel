@@ -1,3 +1,4 @@
+import glob
 import os
 import re
 
@@ -48,6 +49,23 @@ def _load_scan(calc_dir):
     mi = np.array([np.load(mut[d]) for d in dirs])
     r_values = np.array([_r_of_dir(d) for d in dirs], dtype=np.float64)
     return n_data, rdm2, mi, r_values, dirs
+
+
+def stored_integrals(dirs, basis):
+    from pyscf import gto
+    ints, e_fci = [], []
+    for d in dirs:
+        with open(glob.glob(os.path.join(d, '*.py'))[0]) as f:
+            atom = re.search(r'atom\s*=\s*"""(.*?)"""', f.read(), re.DOTALL).group(1)
+        mol = gto.M(atom=atom, basis=basis, unit='Angstrom', verbose=0)
+        c_no = np.load(glob.glob(os.path.join(d, '*_C_no.npy'))[0])
+        ints.append(nof_scf.no_integrals(mol, c_no))
+        e_fci.append(float(np.load(glob.glob(os.path.join(d, '*_energies.npy'))[0])[1]))
+    return ints, np.array(e_fci)
+
+
+def exchange_matrices(ints):
+    return np.array([np.einsum('prrp->pr', m['eri']) for m in ints])
 
 
 def _hf_rdm2(n_data):
@@ -101,7 +119,19 @@ def _signs_and_anchors(n_data, rdm2, pairs):
     return signs, anchors
 
 
-def _build_rows(n_data, rdm2, pairs):
+def _coupling(kmat, n, pairs, p, q):
+    home = next(i for i, g in enumerate(pairs) if p in g)
+    other = [y for i, g in enumerate(pairs) if i != home for y in g]
+    if not other:
+        return np.zeros(kmat.shape[0])
+    wx, wy = n[:, [p, q]], n[:, other]
+    k_out = (np.einsum('sx,sxy,sy->s', wx, kmat[:, [p, q]][:, :, other], wy)
+             / np.maximum(wx.sum(1) * wy.sum(1), 1e-300))
+    total = kmat[:, p, q] + k_out
+    return np.where(total > 0.0, k_out / np.where(total > 0.0, total, 1.0), 0.0)
+
+
+def _build_rows(n_data, rdm2, pairs, kmat):
     n = n_data / 2.0
     delta = 0.5 * rdm2 - 0.5 * _hf_rdm2(n_data)
     norb = n_data.shape[1]
@@ -118,7 +148,7 @@ def _build_rows(n_data, rdm2, pairs):
                 continue
             for k in PATTERNS:
                 cols[k].append(delta[(slice(None),) + SLOTS[k](p, q)])
-            feats.append(np.column_stack([n[:, p], n[:, q]]))
+            feats.append(np.column_stack([n[:, p], n[:, q], _coupling(kmat, n, pairs, p, q)]))
             anch.append(np.column_stack([anchors[:, p], anchors[:, q]]))
             pair_ids.append(np.full(n_data.shape[0], p * norb + q))
             ls.append(signs[:, p] * signs[:, q])
@@ -147,7 +177,7 @@ def precompute_nof_reference(
     calc_dir: str | None = None,
 ) -> dict:
     if calc_dir is not None:
-        n_data, rdm2, mi, r_values, _ = _load_scan(calc_dir)
+        n_data, rdm2, mi, r_values, dirs = _load_scan(calc_dir)
         print(f'Loading 2-RDM scan from {calc_dir}')
         print(f'  {len(r_values)} geometries, {n_data.shape[1]} orbitals, '
               f'R in [{np.nanmin(r_values):.3f}, {np.nanmax(r_values):.3f}]')
@@ -161,6 +191,13 @@ def precompute_nof_reference(
         n_data, rdm2, mi = n_data[keep], rdm2[keep], mi[keep]
         r_values = r_values[keep]
         print(f'  R window [{rmin}, {rmax}]: kept {int(keep.sum())} geometries')
+        try:
+            ints, _ = stored_integrals([d for d, k in zip(dirs, keep) if k], basis)
+        except (IndexError, AttributeError, OSError) as e:
+            raise ValueError(
+                f'{calc_dir} lacks the natural orbitals, energies or geometry script of a '
+                'geometry, which the third input needs: each folder must hold *_C_no.npy, '
+                f'*_energies.npy and its *.py script ({type(e).__name__})') from e
         degeneracy = min(nof_scf._max_degeneracy(o) for o in n_data)
     else:
         grid = np.linspace(r_range[0], r_range[1], n_geom)
@@ -175,9 +212,9 @@ def precompute_nof_reference(
               f'({int(keep.sum())} of {n_geom} geometries in '
               f'R = [{r_range[0]}, {r_range[1]}], window [{rmin}, {rmax}], '
               f'MOM {"on" if use_mom else "off"})...')
-        n_data, rdm2, mi, r_values, e_fci, degeneracy = nof_scf.compute_scan(
+        n_data, rdm2, mi, r_values, e_fci, degeneracy, ints = nof_scf.compute_scan(
             molecule=molecule, basis=basis, r_values=grid[keep], use_mom=use_mom,
-            live_tol=live_tol)
+            with_integrals=True, live_tol=live_tol)
         print(f'  E_FCI from {e_fci.min():.8f} to {e_fci.max():.8f} Ha')
 
     print(f'  smallest relative occupation gap: {degeneracy:.3e}')
@@ -193,7 +230,7 @@ def precompute_nof_reference(
           f'max={ratio.max():.6f}')
 
     features, anchors, targets, pair_ids, ls_sign, active = _build_rows(
-        n_data, rdm2, pairs)
+        n_data, rdm2, pairs, exchange_matrices(ints))
     a, b = features[:, 0], features[:, 1]
     live = np.sqrt(np.maximum(a * b, 0.0)) > live_tol
     features, anchors, targets = features[live], anchors[live], targets[live]
@@ -204,6 +241,8 @@ def precompute_nof_reference(
     print(f'  active orbitals: {active}')
     print(f'  rows={len(features)} (live, |sqrt(n_p n_q)| > {live_tol:g}), '
           f'pairs={len(np.unique(pair_ids))}')
+    print(f'  third input (inter-pair exchange share): min={features[:, 2].min():.4f} '
+          f'max={features[:, 2].max():.4f}')
     print(f'  anchor sign law vs data-derived sign: {agree:.6f}')
     if agree < 1.0:
         print('  WARNING: sign law and data disagree on some live rows')
@@ -242,4 +281,13 @@ def precompute_nof_reference(
         'live_tol': live_tol,
         'use_mom': use_mom,
         'pairs': pairs,
+    }
+
+
+def stack_systems(systems):
+    return {
+        'features': np.vstack([s['features'] for s in systems]),
+        'targets': np.vstack([s['targets'] for s in systems]),
+        'system': np.concatenate([np.full(len(s['features']), i) for i, s in enumerate(systems)]),
+        'scales': np.array([s['scales'] for s in systems]),
     }
