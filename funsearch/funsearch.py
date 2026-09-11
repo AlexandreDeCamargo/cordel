@@ -534,6 +534,56 @@ NOF_SYSTEM_PROMPT = (
     "- Fractional powers are worth trying, not only polynomials."
 )
 
+NOF_INTER_PROMPT_DOCSTRING = (
+    'Vectorized function of arrays a, b in [0, 1], c in [0, 1) and s in {0, 1} '
+    'returning a tuple of three arrays of the same shape. Rows with s = 1 are scored by '
+    'relative error against three hidden targets; rows with s = 0 have no targets and '
+    'count only through a hidden linear total over all rows of the same sample; both '
+    'kinds count in an inequality penalty. params[0..7] are fitted automatically. The '
+    'three s = 1 targets vanish as a*b goes to zero. Fractional powers are worth trying. '
+    'Guard divisions and roots (e.g. np.sqrt(np.maximum(a * b, 0.0))).'
+)
+
+NOF_INTER_SYSTEM_PROMPT = (
+    "You will be shown Python code ending with an incomplete function that maps "
+    "four numpy arrays (a, b, c, s) and a parameter vector params to a tuple of "
+    "three output arrays. s is 1 on some rows and 0 on the others. On rows with "
+    "s = 1 each output is compared with a hidden target. Rows with s = 0 have no "
+    "targets of their own: all rows of the same sample, both kinds, are combined "
+    "by a fixed hidden linear rule into one total, and that total is compared "
+    "with its hidden reference. Each earlier version has a docstring with its "
+    "results: the score (higher is better, 0 is perfect), the relative error of "
+    "each of the three outputs on the s = 1 rows, the relative error of the "
+    "totals, an inequality penalty, and the fitted value of every parameter it "
+    "uses. When the rows come from several datasets the errors are listed per "
+    "dataset, and one set of params must fit every dataset at once.\n\n"
+    "How params work:\n"
+    "- params[0] to params[7] are eight free constants, fitted automatically to "
+    "minimise the error. Write the shape of the function; all numeric "
+    "coefficients must come from params.\n"
+    "- A parameter can appear anywhere, including as an exponent, e.g. "
+    "a ** params[2].\n"
+    "- Each index is one independent constant. Reusing an index in two terms "
+    "forces them to share one value; use different indices for terms that "
+    "should vary independently.\n"
+    "- Only params[0] to params[7] exist.\n\n"
+    "First write a short diagnosis in plain prose, 2-4 sentences: which error is "
+    "largest, what the fitted parameters of the earlier versions suggest (for "
+    "example, a parameter fitted to about zero marks a term that does nothing), "
+    "and the single change you will make.\n\n"
+    "Then give the function body in one ```python block that starts at the "
+    "beginning of a line, not indented and not inside a list. Write only "
+    "executable statements and a return: no def line, docstring, or comments.\n\n"
+    "Rules for the code:\n"
+    "- a and b are arrays in [0, 1], c is an array in [0, 1) and s is an array "
+    "of 0 and 1; return a tuple of exactly three arrays, each the same shape as a.\n"
+    "- Use np (numpy) operations only; np.where(s > 0.5, x, y) selects by s.\n"
+    "- Guard divisions and roots, e.g. np.sqrt(np.maximum(a * b, 0.0)).\n\n"
+    "Hints about the search space, not the answer:\n"
+    "- The three s = 1 targets vanish as a*b goes to zero.\n"
+    "- Fractional powers are worth trying, not only polynomials."
+)
+
 
 def run_nof(
     max_samples: int | None = None,
@@ -559,21 +609,24 @@ def run_nof(
     calc_dir: str | None = None,
     seed_set: str = 'strong',
     timeout_seconds: int = 120,
+    inter: bool = False,
 ) -> None:
     molecules = molecules or [nof_data.DEFAULT_MOLECULE]
     if save_dir is None:
         stamp = datetime.now().strftime('%Y%m%d_%H%M%S')
+        mode = '_inter' if inter else ''
         save_dir = os.path.join('nof_results',
-                                f"{'+'.join(molecules)}_{basis}_{seed_set}_{stamp}")
+                                f"{'+'.join(molecules)}_{basis}_{seed_set}{mode}_{stamp}")
 
-    spec_path = os.path.join(os.path.dirname(__file__), 'nof_spec.py')
+    spec_name = 'nof_spec_inter.py' if inter else 'nof_spec.py'
+    spec_path = os.path.join(os.path.dirname(__file__), spec_name)
     with open(spec_path) as f:
         specification = f.read()
 
     systems = [nof_data.precompute_nof_reference(
         molecule=molecule, basis=basis, r_range=r_range, n_geom=n_geom,
         rmin=rmin, rmax=rmax, live_tol=live_tol, use_mom=use_mom,
-        calc_dir=calc_dir) for molecule in molecules]
+        calc_dir=calc_dir, inter=inter) for molecule in molecules]
     data = nof_data.stack_systems(systems)
     inputs = [(data,)]
     config = config_lib.Config()
@@ -595,6 +648,7 @@ def run_nof(
                 'n_rows': int(s['features'].shape[0]),
                 'pairs': s['pairs'],
                 'scales': s['scales'].tolist(),
+                'inter': inter,
             } for s in systems]}, f, indent=2)
 
     main(
@@ -615,8 +669,8 @@ def run_nof(
         save_dir=save_dir,
         timeout_seconds=timeout_seconds,
         seeds=NOF_SEED_SETS[seed_set],
-        prompt_docstring=NOF_PROMPT_DOCSTRING,
-        system_prompt=NOF_SYSTEM_PROMPT,
+        prompt_docstring=NOF_INTER_PROMPT_DOCSTRING if inter else NOF_PROMPT_DOCSTRING,
+        system_prompt=NOF_INTER_SYSTEM_PROMPT if inter else NOF_SYSTEM_PROMPT,
     )
 
     try:
@@ -708,6 +762,10 @@ def cli() -> None:
     parser.add_argument('--nof-data-dir', default=None,
                         help='Read a precomputed SyNOF scan directory instead of '
                              'running FCI here (nof, default: compute)')
+    parser.add_argument('--nof-inter', action='store_true',
+                        help='Also predict J/K/L between orbitals of different pairs; those '
+                             'rows are scored only through the predicted energy (nof, '
+                             'default: off, intra-pair rows only)')
     parser.add_argument('--nof-seeds', choices=sorted(NOF_SEED_SETS), default='strong',
                         help='strong: seed the islands with the known functional '
                              'form  |  minimal: start only from the dummy body so '
@@ -755,6 +813,7 @@ def cli() -> None:
             calc_dir=args.nof_data_dir,
             seed_set=args.nof_seeds,
             timeout_seconds=args.timeout,
+            inter=args.nof_inter,
         )
         return
 

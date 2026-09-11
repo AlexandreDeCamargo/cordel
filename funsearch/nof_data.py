@@ -68,6 +68,30 @@ def exchange_matrices(ints):
     return np.array([np.einsum('prrp->pr', m['eri']) for m in ints])
 
 
+def functional_rdm2(n_data, pred, pair_ids, ls):
+    ngeo, norb = n_data.shape
+    n = n_data / 2.0
+    out = _hf_rdm2(n_data)
+    diag = np.arange(norb)
+    out[:, diag, diag, diag, diag] += 2.0 * n * (1.0 - n)
+    for k in range(len(pair_ids) // ngeo):
+        p, q = divmod(int(pair_ids[k * ngeo]), norb)
+        sl = slice(k * ngeo, (k + 1) * ngeo)
+        ok = np.all(np.isfinite(pred[sl]), axis=1)
+        dj, dk, dl = pred[sl, 0], pred[sl, 1], pred[sl, 2] * ls[sl]
+        for x, y in ((p, q), (q, p)):
+            out[ok, x, x, y, y] += 2.0 * dj[ok]
+            out[ok, x, y, y, x] += 2.0 * dk[ok]
+            out[ok, x, y, x, y] += 2.0 * dl[ok]
+    return out
+
+
+def energies(ints, n_data, rdm2):
+    return np.array([
+        m['e_nuc'] + float(np.diag(m['h1']) @ n) + 0.5 * float(np.einsum('pqrs,pqrs', m['eri'], g))
+        for m, n, g in zip(ints, n_data, rdm2)])
+
+
 def _hf_rdm2(n_data):
     d = np.eye(n_data.shape[1])
     coul = np.einsum('ap,ar,pq,rs->apqrs', n_data, n_data, d, d)
@@ -131,6 +155,43 @@ def _coupling(kmat, n, pairs, p, q):
     return np.where(total > 0.0, k_out / np.where(total > 0.0, total, 1.0), 0.0)
 
 
+def _inter_coupling(kmat, n, pairs, p, q):
+    def own(x):
+        mates = [y for y in next(g for g in pairs if x in g) if y != x]
+        w = n[:, mates]
+        return np.einsum('sy,sy->s', w, kmat[:, x, mates]) / np.maximum(w.sum(1), 1e-300)
+    k_pq = kmat[:, p, q]
+    total = k_pq + 0.5 * (own(p) + own(q))
+    return np.where(total > 0.0, k_pq / np.where(total > 0.0, total, 1.0), 0.0)
+
+
+def _inter_rows(n_data, rdm2, pairs, kmat):
+    n = n_data / 2.0
+    delta = 0.5 * rdm2 - 0.5 * _hf_rdm2(n_data)
+    norb = n_data.shape[1]
+    home = {p: i for i, g in enumerate(pairs) for p in g}
+    feats, cols, pair_ids = [], {k: [] for k in PATTERNS}, []
+    for p in sorted(home):
+        for q in sorted(home):
+            if q <= p or home[p] == home[q]:
+                continue
+            for k in PATTERNS:
+                cols[k].append(delta[(slice(None),) + SLOTS[k](p, q)])
+            feats.append(np.column_stack(
+                [n[:, p], n[:, q], _inter_coupling(kmat, n, pairs, p, q)]))
+            pair_ids.append(np.full(n_data.shape[0], p * norb + q))
+    if not feats:
+        return np.zeros((0, 3)), np.zeros((0, 3)), np.zeros(0, dtype=int)
+    return (np.vstack(feats), np.column_stack([np.concatenate(cols[k]) for k in PATTERNS]),
+            np.concatenate(pair_ids))
+
+
+def _row_integrals(ints, pair_ids, geo, norb):
+    eri = np.array([m['eri'] for m in ints])
+    p, q = np.divmod(pair_ids.astype(int), norb)
+    return np.column_stack([eri[geo, p, p, q, q], eri[geo, p, q, q, p], eri[geo, p, q, p, q]])
+
+
 def _build_rows(n_data, rdm2, pairs, kmat):
     n = n_data / 2.0
     delta = 0.5 * rdm2 - 0.5 * _hf_rdm2(n_data)
@@ -175,6 +236,7 @@ def precompute_nof_reference(
     live_tol: float = 1e-3,
     use_mom: bool = True,
     calc_dir: str | None = None,
+    inter: bool = False,
 ) -> dict:
     if calc_dir is not None:
         n_data, rdm2, mi, r_values, dirs = _load_scan(calc_dir)
@@ -192,7 +254,7 @@ def precompute_nof_reference(
         r_values = r_values[keep]
         print(f'  R window [{rmin}, {rmax}]: kept {int(keep.sum())} geometries')
         try:
-            ints, _ = stored_integrals([d for d, k in zip(dirs, keep) if k], basis)
+            ints, e_fci = stored_integrals([d for d, k in zip(dirs, keep) if k], basis)
         except (IndexError, AttributeError, OSError) as e:
             raise ValueError(
                 f'{calc_dir} lacks the natural orbitals, energies or geometry script of a '
@@ -229,12 +291,16 @@ def precompute_nof_reference(
     print(f'  Gamma_pppp / 2n_p: mean={ratio.mean():.6f} min={ratio.min():.6f} '
           f'max={ratio.max():.6f}')
 
+    kmat = exchange_matrices(ints)
     features, anchors, targets, pair_ids, ls_sign, active = _build_rows(
-        n_data, rdm2, pairs, exchange_matrices(ints))
+        n_data, rdm2, pairs, kmat)
+    ngeo, norb = n_data.shape
+    geo = np.tile(np.arange(ngeo), len(pair_ids) // ngeo)
     a, b = features[:, 0], features[:, 1]
     live = np.sqrt(np.maximum(a * b, 0.0)) > live_tol
+    same_rows = (features, targets, pair_ids, ls_sign, geo)
     features, anchors, targets = features[live], anchors[live], targets[live]
-    pair_ids, ls_sign = pair_ids[live], ls_sign[live]
+    pair_ids, ls_sign, geo = pair_ids[live], ls_sign[live], geo[live]
 
     base = _pnof5(features, anchors)
     agree = float(np.mean(np.sign(base[:, 2]) == ls_sign))
@@ -265,7 +331,37 @@ def precompute_nof_reference(
               f'{np.mean(np.abs(y - bcol)):>11.4e} '
               f'{np.mean(np.abs(y - coef * bcol)):>12.4e} {coef:>9.6f}')
 
+    extra = {}
+    if inter:
+        s_feats, s_targets, s_ids, s_ls, s_geo = same_rows
+        s_targets = s_targets.copy()
+        s_targets[:, 2] *= s_ls
+        x_feats, x_targets, x_ids = _inter_rows(n_data, rdm2, pairs, kmat)
+        x_geo = np.tile(np.arange(ngeo), len(x_ids) // ngeo)
+        all_ids = np.concatenate([s_ids, x_ids])
+        all_geo = np.concatenate([s_geo, x_geo])
+        features = np.vstack([np.column_stack([s_feats, np.ones(len(s_feats))]),
+                              np.column_stack([x_feats, np.zeros(len(x_feats))])])
+        all_live = np.sqrt(np.maximum(features[:, 0] * features[:, 1], 0.0)) > live_tol
+        e_base = energies(ints, n_data, functional_rdm2(
+            n_data, np.zeros((0, 3)), np.zeros(0, dtype=int), np.zeros(0)))
+        print(f'  inter-pair rows={len(x_feats)} ({int(all_live[len(s_feats):].sum())} live), '
+              f'fitted through the energy; mean-field energy misses '
+              f'{np.mean(np.abs(e_base - e_fci)) * 1e3:.1f} mHa on average')
+        extra = {
+            'inter': True,
+            'live': all_live,
+            'geo': all_geo,
+            'jkl_int': _row_integrals(ints, all_ids, all_geo, norb),
+            'sign': np.concatenate([s_ls, np.ones(len(x_ids))]),
+            'e_base': e_base,
+            'e_fci': np.asarray(e_fci, dtype=np.float64),
+        }
+        targets = np.vstack([s_targets, x_targets])
+        pair_ids = all_ids
+
     return {
+        **extra,
         'features': features,
         'anchors': anchors,
         'targets': targets,
@@ -285,9 +381,22 @@ def precompute_nof_reference(
 
 
 def stack_systems(systems):
-    return {
+    stacked = {
         'features': np.vstack([s['features'] for s in systems]),
         'targets': np.vstack([s['targets'] for s in systems]),
         'system': np.concatenate([np.full(len(s['features']), i) for i, s in enumerate(systems)]),
         'scales': np.array([s['scales'] for s in systems]),
     }
+    if systems[0].get('inter'):
+        offsets = np.cumsum([0] + [len(s['e_fci']) for s in systems[:-1]])
+        stacked.update({
+            'geo': np.concatenate([s['geo'] + o for s, o in zip(systems, offsets)]),
+            'jkl_int': np.vstack([s['jkl_int'] for s in systems]),
+            'sign': np.concatenate([s['sign'] for s in systems]),
+            'live': np.concatenate([s['live'] for s in systems]),
+            'e_base': np.concatenate([s['e_base'] for s in systems]),
+            'e_fci': np.concatenate([s['e_fci'] for s in systems]),
+            'geo_system': np.concatenate([np.full(len(s['e_fci']), i)
+                                          for i, s in enumerate(systems)]),
+        })
+    return stacked
