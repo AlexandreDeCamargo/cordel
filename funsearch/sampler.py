@@ -319,20 +319,20 @@ class VLLMLLMClass(LLM):
         if self._dsv4:
             text = _dsv4_prompt(self._SYSTEM_PROMPT, prompt, True)
             token_ids = self._tokenizer(text, add_special_tokens=False).input_ids
+            prompts = [{'prompt_token_ids': token_ids}]
         else:
-            template_kwargs = dict(tokenize=True, add_generation_prompt=True)
+            template_kwargs = dict(tokenize=False, add_generation_prompt=True)
             if self._reasoning_effort is not None:
                 template_kwargs["reasoning_effort"] = self._reasoning_effort
             try:
-                token_ids = self._tokenizer.apply_chat_template(messages, **template_kwargs)
+                full_prompt = self._tokenizer.apply_chat_template(messages, **template_kwargs)
             except Exception:
                 # fallback for models without a registered chat template
                 print('[VLLMLLMClass] WARNING: no chat template registered for this '
                       'model; falling back to plain concatenation')
-                text = f"{self._SYSTEM_PROMPT}\n\n{messages[-1]['content']}"
-                token_ids = self._tokenizer(text).input_ids
-        outputs = self._engine.generate([{'prompt_token_ids': token_ids}],
-                                        self._sampling_params)
+                full_prompt = f"{self._SYSTEM_PROMPT}\n\n{messages[-1]['content']}"
+            prompts = [full_prompt]
+        outputs = self._engine.generate(prompts, self._sampling_params)
         if self._dsv4:
             answers = []
             for o in outputs[0].outputs:
