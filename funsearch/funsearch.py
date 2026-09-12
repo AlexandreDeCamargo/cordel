@@ -584,6 +584,53 @@ NOF_INTER_SYSTEM_PROMPT = (
     "- Fractional powers are worth trying, not only polynomials."
 )
 
+NOF_QUAD_PROMPT_DOCSTRING = (
+    'Vectorized function of arrays a, b, c, d in [0, 1] and real arrays u, v, w '
+    'returning ONE array of the same shape. Scored by relative error against a hidden '
+    'target plus the error of a hidden linear total over all rows of the same sample; '
+    'params[0..7] are fitted automatically. The target vanishes as a*b*c*d goes to zero. '
+    'Fractional powers are worth trying. Guard divisions and roots '
+    '(e.g. np.sqrt(np.maximum(a * b, 0.0))).'
+)
+
+NOF_QUAD_SYSTEM_PROMPT = (
+    "You will be shown Python code ending with an incomplete function that maps "
+    "seven numpy arrays (a, b, c, d, u, v, w) and a parameter vector params to ONE "
+    "output array. a, b, c, d lie in [0, 1] and are ordered: they belong to the same "
+    "row in that order, and the target is not symmetric in them. u, v and w are real "
+    "and can have either sign. Each earlier version has a docstring with its results: "
+    "the score (higher is better, 0 is perfect), the relative error of the output, the "
+    "relative error of a hidden linear total that combines all rows of the same sample, "
+    "and the fitted value of every parameter it uses. When the rows come from several "
+    "datasets the errors are listed per dataset, and one set of params must fit every "
+    "dataset at once.\n\n"
+    "How params work:\n"
+    "- params[0] to params[7] are eight free constants, fitted automatically to "
+    "minimise the error. Write the shape of the function; all numeric "
+    "coefficients must come from params.\n"
+    "- A parameter can appear anywhere, including as an exponent, e.g. "
+    "a ** params[2].\n"
+    "- Each index is one independent constant. Reusing an index in two terms "
+    "forces them to share one value; use different indices for terms that "
+    "should vary independently.\n"
+    "- Only params[0] to params[7] exist.\n\n"
+    "First write a short diagnosis in plain prose, 2-4 sentences: which error is "
+    "larger, what the fitted parameters of the earlier versions suggest (for "
+    "example, a parameter fitted to about zero marks a term that does nothing), "
+    "and the single change you will make.\n\n"
+    "Then give the function body in one ```python block that starts at the "
+    "beginning of a line, not indented and not inside a list. Write only "
+    "executable statements and a return: no def line, docstring, or comments.\n\n"
+    "Rules for the code:\n"
+    "- return ONE array, the same shape as a.\n"
+    "- Use np (numpy) operations only.\n"
+    "- Guard divisions and roots, e.g. np.sqrt(np.maximum(a * b, 0.0)); w can be "
+    "near zero, so never divide by w alone.\n\n"
+    "Hints about the search space, not the answer:\n"
+    "- The target vanishes as a*b*c*d goes to zero.\n"
+    "- Fractional powers are worth trying, not only polynomials."
+)
+
 
 def run_nof(
     max_samples: int | None = None,
@@ -610,15 +657,17 @@ def run_nof(
     seed_set: str = 'strong',
     timeout_seconds: int = 120,
     inter: bool = False,
+    quad: bool = False,
 ) -> None:
     molecules = molecules or [nof_data.DEFAULT_MOLECULE]
     if save_dir is None:
         stamp = datetime.now().strftime('%Y%m%d_%H%M%S')
-        mode = '_inter' if inter else ''
+        mode = '_quad' if quad else ('_inter' if inter else '')
         save_dir = os.path.join('nof_results',
                                 f"{'+'.join(molecules)}_{basis}_{seed_set}{mode}_{stamp}")
 
-    spec_name = 'nof_spec_inter.py' if inter else 'nof_spec.py'
+    spec_name = ('nof_spec_quad.py' if quad else
+                 'nof_spec_inter.py' if inter else 'nof_spec.py')
     spec_path = os.path.join(os.path.dirname(__file__), spec_name)
     with open(spec_path) as f:
         specification = f.read()
@@ -626,7 +675,7 @@ def run_nof(
     systems = [nof_data.precompute_nof_reference(
         molecule=molecule, basis=basis, r_range=r_range, n_geom=n_geom,
         rmin=rmin, rmax=rmax, live_tol=live_tol, use_mom=use_mom,
-        calc_dir=calc_dir, inter=inter) for molecule in molecules]
+        calc_dir=calc_dir, inter=inter, quad=quad) for molecule in molecules]
     data = nof_data.stack_systems(systems)
     inputs = [(data,)]
     config = config_lib.Config()
@@ -647,8 +696,9 @@ def run_nof(
                 'r_values': s['r_values'].tolist(),
                 'n_rows': int(s['features'].shape[0]),
                 'pairs': s['pairs'],
-                'scales': s['scales'].tolist(),
+                'scales': s['scales'] if quad else s['scales'].tolist(),
                 'inter': inter,
+                'quad': quad,
             } for s in systems]}, f, indent=2)
 
     main(
@@ -669,8 +719,10 @@ def run_nof(
         save_dir=save_dir,
         timeout_seconds=timeout_seconds,
         seeds=NOF_SEED_SETS[seed_set],
-        prompt_docstring=NOF_INTER_PROMPT_DOCSTRING if inter else NOF_PROMPT_DOCSTRING,
-        system_prompt=NOF_INTER_SYSTEM_PROMPT if inter else NOF_SYSTEM_PROMPT,
+        prompt_docstring=(NOF_QUAD_PROMPT_DOCSTRING if quad else
+                          NOF_INTER_PROMPT_DOCSTRING if inter else NOF_PROMPT_DOCSTRING),
+        system_prompt=(NOF_QUAD_SYSTEM_PROMPT if quad else
+                       NOF_INTER_SYSTEM_PROMPT if inter else NOF_SYSTEM_PROMPT),
     )
 
     try:
@@ -766,6 +818,10 @@ def cli() -> None:
                         help='Also predict J/K/L between orbitals of different pairs; those '
                              'rows are scored only through the predicted energy (nof, '
                              'default: off, intra-pair rows only)')
+    parser.add_argument('--nof-quad', action='store_true',
+                        help='Fit the four-index 2-RDM elements between two pairs from '
+                             'occupations and Hamiltonian integrals instead of the J/K/L '
+                             'blocks (nof, default: off)')
     parser.add_argument('--nof-seeds', choices=sorted(NOF_SEED_SETS), default='strong',
                         help='strong: seed the islands with the known functional '
                              'form  |  minimal: start only from the dummy body so '
@@ -814,6 +870,7 @@ def cli() -> None:
             seed_set=args.nof_seeds,
             timeout_seconds=args.timeout,
             inter=args.nof_inter,
+            quad=args.nof_quad,
         )
         return
 

@@ -97,25 +97,27 @@ def _plot_element(k, p, q, r_values, target, best, start, fitted, tol, label, pa
     return path
 
 
-def _plot_energy(r_values, e_fci, e_best, e_start, e_limit, label, path):
+def _plot_energy(r_values, e_fci, e_best, e_start, e_limit, label, path,
+                 limit_label='same ansatz with the exact FCI intra-pair J/K/L',
+                 title=None):
     fig, (top, bottom) = plt.subplots(2, 1, figsize=(8, 7), sharex=True,
                                       gridspec_kw={'height_ratios': [3, 2]})
     top.plot(r_values, e_start, '--', color=GRAY, lw=1.5, label='starting function (fitted)')
-    top.plot(r_values, e_limit, ':', color='black', lw=1.5,
-             label='same ansatz with the exact FCI intra-pair J/K/L')
+    top.plot(r_values, e_limit, ':', color='black', lw=1.5, label=limit_label)
     top.plot(r_values, e_best, '-', color=RED, lw=2, label='discovered functional')
     top.plot(r_values, e_fci, 'o', mfc='none', mec='black', ms=5, mew=1, label='FCI')
     top.set_ylabel('E (Ha)')
     top.legend(fontsize=9, loc='best')
     top.grid(True, alpha=0.2)
-    top.set_title(f'{label}: energy predicted by the functional (mean field + n(1-n) diagonal + '
-                  'intra-pair J/K/L,\nevery other 2-RDM element zero; FCI natural orbitals, '
-                  'no FCI 2-RDM values used)', fontsize=10)
+    top.set_title(title or (f'{label}: energy predicted by the functional (mean field + '
+                            'n(1-n) diagonal + intra-pair J/K/L,\nevery other 2-RDM element '
+                            'zero; FCI natural orbitals, no FCI 2-RDM values used)'),
+                  fontsize=10)
     floor = 1e-12
     bottom.semilogy(r_values, np.maximum(np.abs(e_start - e_fci) * 1e3, floor), '--', color=GRAY,
                     lw=1.5, label='starting function')
     bottom.semilogy(r_values, np.maximum(np.abs(e_limit - e_fci) * 1e3, floor), ':', color='black',
-                    lw=1.5, label='exact intra-pair J/K/L')
+                    lw=1.5, label=limit_label.split(' with ')[0])
     bottom.semilogy(r_values, np.maximum(np.abs(e_best - e_fci) * 1e3, floor), '-', color=RED, lw=2,
                     label='discovered functional')
     bottom.axhline(1.6, color='black', lw=0.8, ls=':', label='chemical accuracy (1.6 mHa)')
@@ -154,6 +156,81 @@ def _stored_scan(st):
     return n_data[keep], rdm2[keep], r_values[keep], e_fci, ints
 
 
+def _predict_scalar(func_str, params, features, live):
+    law = _compile(func_str)
+    inputs = [features[:, k] for k in range(law.__code__.co_argcount - 1)]
+    with np.errstate(all='ignore'):
+        out = np.asarray(law(*inputs, np.asarray(params, dtype=np.float64)),
+                         dtype=np.float64) * np.ones(len(features))
+    out = np.where(np.isfinite(out), out, np.nan)
+    out[~live] = np.nan
+    return out
+
+
+def _plot_quad_element(key, r_values, target, best, start, fitted, tol, label, path):
+    err = float(np.nanmax(np.abs(best - target)))
+    fig, ax = plt.subplots(figsize=(8, 6))
+    if not fitted.all():
+        ax.fill_between(r_values, 0, 1, where=~fitted, step='mid', color=GRAY, alpha=0.15,
+                        transform=ax.get_xaxis_transform(), lw=0,
+                        label=rf'not fitted: $(n_p n_q n_r n_s)^{{1/4}} \leq$ {tol:g}')
+    ax.plot(r_values, start, '--', color=GRAY, lw=1.5, label='starting function (fitted)')
+    ax.plot(r_values, best, '-', color=RED, lw=2, label='discovered law')
+    ax.plot(r_values, target, 'o', mfc='none', mec='black', ms=5, mew=0.8, label='FCI')
+    ax.set_title(f'{label}: four-index element {key}\n'
+                 f'max |discovered - FCI| = {err:.1e}', fontsize=11)
+    ax.set_xlabel('R (Å)', fontsize=12)
+    ax.set_ylabel(r'$\Delta_{pqrs} = \Gamma_{pqrs} / 2$  (pair-normalized)', fontsize=12)
+    ax.grid(True, alpha=0.2)
+    ax.legend(fontsize=9, loc='best')
+    fig.tight_layout()
+    fig.savefig(path, dpi=200)
+    plt.close(fig)
+    return path
+
+
+def _plot_quad_system(st, best, start, out_dir):
+    label = f"{st['molecule']}/{st['basis']}"
+    if st.get('calc_dir'):
+        n_data, rdm2, r_values, e_fci, ints = _stored_scan(st)
+    else:
+        n_data, rdm2, r_values, e_fci, ints = _runtime_scan(st)
+    feats, targets, integral, ids = nof_data._quad_rows(n_data, rdm2, st['pairs'], ints)
+    live = np.prod(np.maximum(feats[:, :4], 0.0), axis=1) ** 0.25 > st['live_tol']
+    everywhere = np.ones(len(feats), dtype=bool)
+    pred_best = _predict_scalar(best['func_str'], best['params_opt'], feats, live)
+    pred_start = _predict_scalar(start['func_str'], start['params_opt'], feats, live)
+    full_best = _predict_scalar(best['func_str'], best['params_opt'], feats, everywhere)
+    full_start = _predict_scalar(start['func_str'], start['params_opt'], feats, everywhere)
+    ngeo, norb = n_data.shape
+    folder = os.path.join(out_dir, 'four_index')
+    os.makedirs(folder, exist_ok=True)
+    paths = [folder]
+    for k in range(len(ids) // ngeo):
+        sl = slice(k * ngeo, (k + 1) * ngeo)
+        raw = int(ids[k * ngeo])
+        key = tuple(reversed([(raw // norb ** i) % norb for i in range(4)]))
+        _plot_quad_element(key, r_values, targets[sl], pred_best[sl], pred_start[sl],
+                           live[sl], st['live_tol'], label,
+                           os.path.join(folder, 'quad_' + '_'.join(str(x) for x in key) + '.png'))
+    e_base = nof_data.energies(ints, n_data, nof_data.quad_base_rdm2(rdm2))
+    geo = np.tile(np.arange(ngeo), len(ids) // ngeo)
+    energy = lambda p: e_base + np.bincount(geo, weights=4.0 * np.nan_to_num(p) * integral,
+                                            minlength=ngeo)
+    e_best, e_start = energy(full_best), energy(full_start)
+    print(f'  {label} four-index elements carry {np.abs(e_base - e_fci).max() * 1e3:.1f} mHa '
+          f'at worst; with the discovered law max |E - E_FCI| = '
+          f'{np.abs(e_best - e_fci).max() * 1e3:.2e} mHa, mean '
+          f'{np.abs(e_best - e_fci).mean() * 1e3:.2e} mHa')
+    paths.append(_plot_energy(
+        r_values, e_fci, e_best, e_start, e_base, label,
+        os.path.join(out_dir, 'energy_vs_R.png'),
+        limit_label='four-index elements set to zero',
+        title=f'{label}: energy with the FCI 2-RDM except the four-index elements between\n'
+              'two pairs, which come from the discovered law'))
+    return paths
+
+
 def plot_run(run_dir):
     rows, st = _load_run(run_dir)
     systems = st.get('systems', [st])
@@ -162,7 +239,8 @@ def plot_run(run_dir):
     best, start = max(rows, key=lambda r: r['score']), rows[0]
     for s in systems:
         out_dir = run_dir if len(systems) == 1 else os.path.join(run_dir, s['molecule'])
-        paths.extend(_plot_system(s, best, start, out_dir))
+        plot = _plot_quad_system if s.get('quad') else _plot_system
+        paths.extend(plot(s, best, start, out_dir))
     return paths
 
 

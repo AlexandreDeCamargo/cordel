@@ -192,6 +192,54 @@ def _row_integrals(ints, pair_ids, geo, norb):
     return np.column_stack([eri[geo, p, p, q, q], eri[geo, p, q, q, p], eri[geo, p, q, p, q]])
 
 
+def _quad_keys(norb, pairs):
+    import itertools
+    home = {p: i for i, g in enumerate(pairs) for p in g}
+    canon = lambda i: min([i, (i[1], i[0], i[3], i[2]), (i[2], i[3], i[0], i[1]),
+                           (i[3], i[2], i[1], i[0])])
+    keys, seen = [], set()
+    for idx in itertools.permutations(sorted(home), 4):
+        if len({home[x] for x in idx}) != 2:
+            continue
+        if sum(home[x] == home[idx[0]] for x in idx) != 2:
+            continue
+        key = canon(idx)
+        if key in seen:
+            continue
+        seen.add(key)
+        keys.append(key)
+    return keys
+
+
+def _quad_rows(n_data, rdm2, pairs, ints):
+    n = n_data / 2.0
+    ngeo, norb = n_data.shape
+    eri = np.array([m['eri'] for m in ints])
+    hdiag = np.array([np.diag(m['h1']) for m in ints])
+    feats, targets, row_ids, integral = [], [], [], []
+    for p, q, s, t in _quad_keys(norb, pairs):
+        feats.append(np.column_stack([
+            n[:, p], n[:, q], n[:, s], n[:, t],
+            eri[:, p, q, s, t], eri[:, p, t, s, q],
+            hdiag[:, p] + hdiag[:, s] - hdiag[:, q] - hdiag[:, t]]))
+        targets.append(0.5 * rdm2[:, p, q, s, t])
+        integral.append(eri[:, p, q, s, t])
+        row_ids.append(np.full(ngeo, ((p * norb + q) * norb + s) * norb + t))
+    if not feats:
+        raise ValueError('no four-index rows: the pairing found fewer than two subspaces')
+    return (np.vstack(feats), np.concatenate(targets), np.concatenate(integral),
+            np.concatenate(row_ids))
+
+
+def quad_base_rdm2(rdm2):
+    import itertools
+    out = rdm2.copy()
+    norb = rdm2.shape[1]
+    for idx in itertools.permutations(range(norb), 4):
+        out[(slice(None),) + idx] = 0.0
+    return out
+
+
 def _build_rows(n_data, rdm2, pairs, kmat):
     n = n_data / 2.0
     delta = 0.5 * rdm2 - 0.5 * _hf_rdm2(n_data)
@@ -237,6 +285,7 @@ def precompute_nof_reference(
     use_mom: bool = True,
     calc_dir: str | None = None,
     inter: bool = False,
+    quad: bool = False,
 ) -> dict:
     if calc_dir is not None:
         n_data, rdm2, mi, r_values, dirs = _load_scan(calc_dir)
@@ -332,6 +381,43 @@ def precompute_nof_reference(
               f'{np.mean(np.abs(y - coef * bcol)):>12.4e} {coef:>9.6f}')
 
     extra = {}
+    if quad:
+        q_feats, q_targets, q_integral, q_ids = _quad_rows(n_data, rdm2, pairs, ints)
+        q_geo = np.tile(np.arange(ngeo), len(q_ids) // ngeo)
+        q_live = np.prod(np.maximum(q_feats[:, :4], 0.0), axis=1) ** 0.25 > live_tol
+        e_base = energies(ints, n_data, quad_base_rdm2(rdm2))
+        weight = float(np.mean(np.abs(e_base - e_fci)))
+        if float(np.mean(np.abs(q_targets[q_live]))) < 1e-6 or weight < 1e-6:
+            raise ValueError(
+                f'the four-index elements of {molecule}/{basis} vanish (mean |element| '
+                f'{float(np.mean(np.abs(q_targets[q_live]))):.1e}, energy {weight * 1e3:.1e} mHa), '
+                'so there is nothing for this mode to fit: the pairs of this system do not '
+                'correlate with each other')
+        print(f'  four-index rows={len(q_feats)} ({int(q_live.sum())} live), '
+              f'{len(q_ids) // ngeo} symmetry-unique elements; they carry '
+              f'{np.mean(np.abs(e_base - e_fci)) * 1e3:.1f} mHa on average, '
+              f'{np.abs(e_base - e_fci).max() * 1e3:.1f} mHa at worst')
+        return {
+            'quad': True,
+            'features': q_feats,
+            'targets': q_targets,
+            'integral': q_integral,
+            'live': q_live,
+            'geo': q_geo,
+            'pair_ids': q_ids,
+            'e_base': e_base,
+            'e_fci': np.asarray(e_fci, dtype=np.float64),
+            'scales': float(np.mean(np.abs(q_targets[q_live]))),
+            'molecule': molecule,
+            'basis': basis,
+            'r_values': r_values,
+            'rmin': rmin,
+            'rmax': rmax,
+            'live_tol': live_tol,
+            'use_mom': use_mom,
+            'calc_dir': calc_dir,
+            'pairs': pairs,
+        }
     if inter:
         s_feats, s_targets, s_ids, s_ls, s_geo = same_rows
         s_targets = s_targets.copy()
@@ -387,6 +473,22 @@ def stack_systems(systems):
         'system': np.concatenate([np.full(len(s['features']), i) for i, s in enumerate(systems)]),
         'scales': np.array([s['scales'] for s in systems]),
     }
+    if systems[0].get('quad'):
+        offsets = np.cumsum([0] + [len(s['e_fci']) for s in systems[:-1]])
+        return {
+            'features': np.vstack([s['features'] for s in systems]),
+            'targets': np.concatenate([s['targets'] for s in systems]),
+            'integral': np.concatenate([s['integral'] for s in systems]),
+            'live': np.concatenate([s['live'] for s in systems]),
+            'system': np.concatenate([np.full(len(s['features']), i)
+                                      for i, s in enumerate(systems)]),
+            'scales': np.array([s['scales'] for s in systems]),
+            'geo': np.concatenate([s['geo'] + o for s, o in zip(systems, offsets)]),
+            'e_base': np.concatenate([s['e_base'] for s in systems]),
+            'e_fci': np.concatenate([s['e_fci'] for s in systems]),
+            'geo_system': np.concatenate([np.full(len(s['e_fci']), i)
+                                          for i, s in enumerate(systems)]),
+        }
     if systems[0].get('inter'):
         offsets = np.cumsum([0] + [len(s['e_fci']) for s in systems[:-1]])
         stacked.update({
