@@ -317,7 +317,7 @@ class VLLMLLMClass(LLM):
         ]
         # apply_chat_template handles different model families automatically
         if self._dsv4:
-            text = _dsv4_prompt(self._SYSTEM_PROMPT, prompt, True)
+            text = _dsv4_prompt(self._SYSTEM_PROMPT, prompt, False)
             token_ids = self._tokenizer(text, add_special_tokens=False).input_ids
             prompts = [{'prompt_token_ids': token_ids}]
         else:
