@@ -25,6 +25,20 @@ def _clean_llm_output(text: str) -> str:
     return text.strip()
 
 
+_DSV4_BOS = '<｜begin▁of▁sentence｜>'
+_DSV4_USER = '<｜User｜>'
+_DSV4_ASSISTANT = '<｜Assistant｜>'
+
+
+def _dsv4_prompt(system: str, user: str, thinking: bool) -> str:
+    return (_DSV4_BOS + system + _DSV4_USER + user + _DSV4_ASSISTANT
+            + ('<think>' if thinking else '</think>'))
+
+
+def _dsv4_final(text: str) -> str:
+    return text.split('</think>', 1)[-1].strip()
+
+
 def _harmony_final(tokenizer, token_ids) -> str | None:
     ids = list(token_ids)
     channel = tokenizer.convert_tokens_to_ids('<|channel|>')
@@ -270,6 +284,7 @@ class VLLMLLMClass(LLM):
         self._engine = VLLMEngine(**engine_args)
         self._tokenizer = self._engine.get_tokenizer()
         self._harmony = '<|channel|>' in self._tokenizer.get_vocab()
+        self._dsv4 = _DSV4_ASSISTANT in self._tokenizer.get_vocab()
         if self._harmony:
             self._sampling_params = SamplingParams(
                 temperature=temperature,
@@ -285,10 +300,14 @@ class VLLMLLMClass(LLM):
                 temperature=temperature,
                 top_p=top_p,
                 top_k=top_k,
-                repetition_penalty=repetition_penalty,
+                repetition_penalty=1.0 if self._dsv4 else repetition_penalty,
                 max_tokens=max_tokens,
                 n=samples_per_prompt,   # generate all samples in one forward pass
             )
+            if self._dsv4 and max_tokens < 4096:
+                print(f'[VLLMLLMClass] WARNING: {model} reasons before it answers, and '
+                      f'max_tokens={max_tokens} will likely cut that reasoning off. '
+                      'Use --max-tokens 8192.')
 
     def draw_samples(self, prompt: str) -> Collection[str]:
         """Batch all n samples in a single forward pass."""
@@ -297,17 +316,31 @@ class VLLMLLMClass(LLM):
             {"role": "user",   "content": prompt},
         ]
         # apply_chat_template handles different model families automatically
-        template_kwargs = dict(tokenize=True, add_generation_prompt=True)
-        if self._reasoning_effort is not None:
-            template_kwargs["reasoning_effort"] = self._reasoning_effort
-        try:
-            token_ids = self._tokenizer.apply_chat_template(messages, **template_kwargs)
-        except Exception:
-            # fallback for models without a registered chat template
-            text = f"{self._SYSTEM_PROMPT}\n\n{messages[-1]['content']}"
-            token_ids = self._tokenizer(text).input_ids
+        if self._dsv4:
+            text = _dsv4_prompt(self._SYSTEM_PROMPT, prompt, True)
+            token_ids = self._tokenizer(text, add_special_tokens=False).input_ids
+        else:
+            template_kwargs = dict(tokenize=True, add_generation_prompt=True)
+            if self._reasoning_effort is not None:
+                template_kwargs["reasoning_effort"] = self._reasoning_effort
+            try:
+                token_ids = self._tokenizer.apply_chat_template(messages, **template_kwargs)
+            except Exception:
+                # fallback for models without a registered chat template
+                print('[VLLMLLMClass] WARNING: no chat template registered for this '
+                      'model; falling back to plain concatenation')
+                text = f"{self._SYSTEM_PROMPT}\n\n{messages[-1]['content']}"
+                token_ids = self._tokenizer(text).input_ids
         outputs = self._engine.generate([{'prompt_token_ids': token_ids}],
                                         self._sampling_params)
+        if self._dsv4:
+            answers = []
+            for o in outputs[0].outputs:
+                final = _dsv4_final(o.text)
+                print(f'  [vllm] {len(o.token_ids)} tokens (finish={o.finish_reason})')
+                print(f'\n{"-"*60}\n[LLM RAW RESPONSE]\n{"-"*60}\n{final}\n{"-"*60}\n[END RAW]\n{"-"*60}')
+                answers.append(final)
+            return answers
         if not self._harmony:
             return [o.text for o in outputs[0].outputs]
         answers = []
