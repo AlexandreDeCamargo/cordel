@@ -59,6 +59,12 @@ def main(
     reasoning_effort: str | None = None,
     max_model_len: int = 4096,
     gpu_memory_utilization: float = 0.90,
+    top_p: float = 0.8,
+    top_k: int = 20,
+    dtype: str = 'bfloat16',
+    enforce_eager: bool = True,
+    expert_parallel: bool = False,
+    kv_cache_dtype: str | None = None,
     save_dir: str | None = None,
     timeout_seconds: int = 30,
     seeds: Sequence[str] | None = None,
@@ -89,6 +95,12 @@ def main(
         'reasoning_effort': reasoning_effort,
         'max_model_len': max_model_len,
         'gpu_memory_utilization': gpu_memory_utilization,
+        'top_p': top_p,
+        'top_k': top_k,
+        'dtype': dtype,
+        'enforce_eager': enforce_eager,
+        'expert_parallel': expert_parallel,
+        'kv_cache_dtype': kv_cache_dtype,
         'num_evaluators': config.num_evaluators,
         'num_samplers': config.num_samplers,
         'samples_per_prompt': config.samples_per_prompt,
@@ -125,6 +137,12 @@ def main(
             reasoning_effort=reasoning_effort,
             max_model_len=max_model_len,
             gpu_memory_utilization=gpu_memory_utilization,
+            top_p=top_p,
+            top_k=top_k,
+            dtype=dtype,
+            enforce_eager=enforce_eager,
+            expert_parallel=expert_parallel,
+            kv_cache_dtype=kv_cache_dtype,
             timeout_seconds=timeout_seconds,
             config=dataclasses.asdict(config),
         )
@@ -148,6 +166,12 @@ def main(
             reasoning_effort=reasoning_effort,
             max_model_len=max_model_len,
             gpu_memory_utilization=gpu_memory_utilization,
+            top_p=top_p,
+            top_k=top_k,
+            dtype=dtype,
+            enforce_eager=enforce_eager,
+            expert_parallel=expert_parallel,
+            kv_cache_dtype=kv_cache_dtype,
             system_prompt=system_prompt,
         )
     elif backend == "claude":
@@ -492,8 +516,8 @@ NOF_SEEDS_MINIMAL = []
 NOF_SEED_SETS = {'strong': NOF_SEEDS, 'minimal': NOF_SEEDS_MINIMAL}
 
 NOF_PROMPT_DOCSTRING = (
-    'Vectorized function of arrays a, b in [0, 1] and c in [0, 1) returning a '
-    'tuple of three arrays of the same shape. Scored by relative error against three hidden '
+    'Vectorized function of arrays a, b in [0, 1] with a >= b, and c in [0, 1), '
+    'returning a tuple of three arrays of the same shape. Scored by relative error against three hidden '
     'targets plus an inequality penalty; params[0..4] are fitted automatically. '
     'All three targets vanish as a*b goes to zero. Fractional powers are worth '
     'trying. Guard divisions and roots (e.g. np.sqrt(np.maximum(a * b, 0.0))).'
@@ -525,8 +549,9 @@ NOF_SYSTEM_PROMPT = (
     "beginning of a line, not indented and not inside a list. Write only "
     "executable statements and a return: no def line, docstring, or comments.\n\n"
     "Rules for the code:\n"
-    "- a and b are arrays in [0, 1] and c is an array in [0, 1); return a tuple "
-    "of exactly three arrays, each the same shape as a.\n"
+    "- a and b are arrays in [0, 1] with a >= b on every row, and c is an array "
+    "in [0, 1); return a tuple of exactly three arrays, each the same shape as "
+    "a.\n"
     "- Use np (numpy) operations only.\n"
     "- Guard divisions and roots, e.g. np.sqrt(np.maximum(a * b, 0.0)).\n\n"
     "Hints about the search space, not the answer:\n"
@@ -535,8 +560,8 @@ NOF_SYSTEM_PROMPT = (
 )
 
 NOF_INTER_PROMPT_DOCSTRING = (
-    'Vectorized function of arrays a, b in [0, 1], c in [0, 1) and s in {0, 1} '
-    'returning a tuple of three arrays of the same shape. Rows with s = 1 are scored by '
+    'Vectorized function of arrays a, b in [0, 1] with a >= b, c in [0, 1) and '
+    's in {0, 1} returning a tuple of three arrays of the same shape. Rows with s = 1 are scored by '
     'relative error against three hidden targets; rows with s = 0 have no targets and '
     'count only through a hidden linear total over all rows of the same sample; both '
     'kinds count in an inequality penalty. params[0..7] are fitted automatically. The '
@@ -575,8 +600,9 @@ NOF_INTER_SYSTEM_PROMPT = (
     "beginning of a line, not indented and not inside a list. Write only "
     "executable statements and a return: no def line, docstring, or comments.\n\n"
     "Rules for the code:\n"
-    "- a and b are arrays in [0, 1], c is an array in [0, 1) and s is an array "
-    "of 0 and 1; return a tuple of exactly three arrays, each the same shape as a.\n"
+    "- a and b are arrays in [0, 1] with a >= b on every row, c is an array in "
+    "[0, 1) and s is an array of 0 and 1; return a tuple of exactly three arrays, "
+    "each the same shape as a.\n"
     "- Use np (numpy) operations only; np.where(s > 0.5, x, y) selects by s.\n"
     "- Guard divisions and roots, e.g. np.sqrt(np.maximum(a * b, 0.0)).\n\n"
     "Hints about the search space, not the answer:\n"
@@ -644,6 +670,12 @@ def run_nof(
     reasoning_effort: str | None = None,
     max_model_len: int = 4096,
     gpu_memory_utilization: float = 0.90,
+    top_p: float = 0.8,
+    top_k: int = 20,
+    dtype: str = 'bfloat16',
+    enforce_eager: bool = True,
+    expert_parallel: bool = False,
+    kv_cache_dtype: str | None = None,
     save_dir: str | None = None,
     molecules: list[str] | None = None,
     basis: str = nof_data.DEFAULT_BASIS,
@@ -716,6 +748,12 @@ def run_nof(
         reasoning_effort=reasoning_effort,
         max_model_len=max_model_len,
         gpu_memory_utilization=gpu_memory_utilization,
+        top_p=top_p,
+        top_k=top_k,
+        dtype=dtype,
+        enforce_eager=enforce_eager,
+        expert_parallel=expert_parallel,
+        kv_cache_dtype=kv_cache_dtype,
         save_dir=save_dir,
         timeout_seconds=timeout_seconds,
         seeds=NOF_SEED_SETS[seed_set],
@@ -768,6 +806,24 @@ def cli() -> None:
     # --- sampling ---
     parser.add_argument('--temperature', type=float, default=0.9,
                         help='Sampling temperature (default: 0.9; not used by the claude backend)')
+    parser.add_argument('--top-p', type=float, default=0.8,
+                        help='Nucleus sampling cutoff for vLLM models without a reasoning '
+                             'channel (default: 0.8)')
+    parser.add_argument('--top-k', type=int, default=20,
+                        help='Top-k sampling for vLLM models without a reasoning channel '
+                             '(default: 20)')
+    parser.add_argument('--dtype', default='bfloat16',
+                        help="vLLM activation dtype; use 'auto' for quantized checkpoints "
+                             "(default: bfloat16)")
+    parser.add_argument('--no-enforce-eager', action='store_true',
+                        help='Let vLLM capture CUDA graphs, which is faster but uses more '
+                             'memory (default: eager mode, as before)')
+    parser.add_argument('--expert-parallel', action='store_true',
+                        help='Enable vLLM expert parallelism for mixture-of-experts models '
+                             'across several GPUs (default: off)')
+    parser.add_argument('--kv-cache-dtype', default=None,
+                        help="KV cache dtype, e.g. fp8, to fit longer context (default: "
+                             "vLLM's own default)")
     parser.add_argument('--max-tokens', type=int, default=None,
                         help='Max tokens per completion (default: 512, or 16000 for claude)')
 
@@ -858,6 +914,12 @@ def cli() -> None:
             reasoning_effort=args.reasoning_effort,
             max_model_len=args.max_model_len,
             gpu_memory_utilization=args.gpu_memory_utilization,
+            top_p=args.top_p,
+            top_k=args.top_k,
+            dtype=args.dtype,
+            enforce_eager=not args.no_enforce_eager,
+            expert_parallel=args.expert_parallel,
+            kv_cache_dtype=args.kv_cache_dtype,
             save_dir=args.save_dir,
             molecules=args.nof_molecule,
             basis=args.nof_basis,

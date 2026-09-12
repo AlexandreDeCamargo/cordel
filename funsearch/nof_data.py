@@ -177,8 +177,11 @@ def _inter_rows(n_data, rdm2, pairs, kmat):
                 continue
             for k in PATTERNS:
                 cols[k].append(delta[(slice(None),) + SLOTS[k](p, q)])
-            feats.append(np.column_stack(
-                [n[:, p], n[:, q], _inter_coupling(kmat, n, pairs, p, q)]))
+            first = n[:, p] >= n[:, q]
+            feats.append(np.column_stack([
+                np.where(first, n[:, p], n[:, q]),
+                np.where(first, n[:, q], n[:, p]),
+                _inter_coupling(kmat, n, pairs, p, q)]))
             pair_ids.append(np.full(n_data.shape[0], p * norb + q))
     if not feats:
         return np.zeros((0, 3)), np.zeros((0, 3)), np.zeros(0, dtype=int)
@@ -257,8 +260,14 @@ def _build_rows(n_data, rdm2, pairs, kmat):
                 continue
             for k in PATTERNS:
                 cols[k].append(delta[(slice(None),) + SLOTS[k](p, q)])
-            feats.append(np.column_stack([n[:, p], n[:, q], _coupling(kmat, n, pairs, p, q)]))
-            anch.append(np.column_stack([anchors[:, p], anchors[:, q]]))
+            first = n[:, p] >= n[:, q]
+            feats.append(np.column_stack([
+                np.where(first, n[:, p], n[:, q]),
+                np.where(first, n[:, q], n[:, p]),
+                _coupling(kmat, n, pairs, p, q)]))
+            anch.append(np.column_stack([
+                np.where(first, anchors[:, p], anchors[:, q]),
+                np.where(first, anchors[:, q], anchors[:, p])]))
             pair_ids.append(np.full(n_data.shape[0], p * norb + q))
             ls.append(signs[:, p] * signs[:, q])
     features = np.vstack(feats)

@@ -24,6 +24,7 @@ GEOMETRIES = {
     'H4_2H2': lambda r: _two_h2(r, 8.0),
     'H6_linear': lambda r: _linear_h_chain(6, r),
     'H2': lambda r: f'H  0.000000  0.000000  0.000000\nH  0.000000  0.000000  {r:.6f}',
+    'LiH': lambda r: f'Li  0.000000  0.000000  0.000000\nH   0.000000  0.000000  {r:.6f}',
 }
 
 

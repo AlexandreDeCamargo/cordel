@@ -76,17 +76,15 @@ def _plot_trajectory(rows, label, path):
 def _plot_element(k, p, q, r_values, target, best, start, fitted, tol, label, path, note=None):
     name = SIGNED_L if note and k == 2 else BLOCKS[k][1]
     err = float(np.nanmax(np.abs(best - target)))
+    window = '' if fitted.all() else (f'; fitted at {int(fitted.sum())} of '
+                                      f'{len(r_values)} geometries')
     fig, ax = plt.subplots(figsize=(8, 6))
-    if not fitted.all():
-        ax.fill_between(r_values, 0, 1, where=~fitted, step='mid', color=GRAY, alpha=0.15,
-                        transform=ax.get_xaxis_transform(), lw=0,
-                        label=rf'not fitted: $\sqrt{{n_p n_q}} \leq$ {tol:g}')
     ax.plot(r_values, start, '--', color=GRAY, lw=1.5, label='starting function (fitted)')
     ax.plot(r_values, best, '-', color=RED, lw=2, label='discovered functional')
     ax.plot(r_values, target, 'o', mfc='none', mec='black', ms=5, mew=0.8, label='FCI')
     ax.set_title(f'{label}: {name} for orbitals (p, q) = ({p}, {q})\n'
                  + (f'{note}\n' if note else '')
-                 + f'max |discovered - FCI| = {err:.1e}', fontsize=11)
+                 + f'max |discovered - FCI| = {err:.1e}{window}', fontsize=11)
     ax.set_xlabel('R (Å)', fontsize=12)
     ax.set_ylabel(f'{name}  (pair-normalized)', fontsize=12)
     ax.grid(True, alpha=0.2)
@@ -169,16 +167,14 @@ def _predict_scalar(func_str, params, features, live):
 
 def _plot_quad_element(key, r_values, target, best, start, fitted, tol, label, path):
     err = float(np.nanmax(np.abs(best - target)))
+    window = '' if fitted.all() else (f'; fitted at {int(fitted.sum())} of '
+                                      f'{len(r_values)} geometries')
     fig, ax = plt.subplots(figsize=(8, 6))
-    if not fitted.all():
-        ax.fill_between(r_values, 0, 1, where=~fitted, step='mid', color=GRAY, alpha=0.15,
-                        transform=ax.get_xaxis_transform(), lw=0,
-                        label=rf'not fitted: $(n_p n_q n_r n_s)^{{1/4}} \leq$ {tol:g}')
     ax.plot(r_values, start, '--', color=GRAY, lw=1.5, label='starting function (fitted)')
     ax.plot(r_values, best, '-', color=RED, lw=2, label='discovered law')
     ax.plot(r_values, target, 'o', mfc='none', mec='black', ms=5, mew=0.8, label='FCI')
     ax.set_title(f'{label}: four-index element {key}\n'
-                 f'max |discovered - FCI| = {err:.1e}', fontsize=11)
+                 f'max |discovered - FCI| = {err:.1e}{window}', fontsize=11)
     ax.set_xlabel('R (Å)', fontsize=12)
     ax.set_ylabel(r'$\Delta_{pqrs} = \Gamma_{pqrs} / 2$  (pair-normalized)', fontsize=12)
     ax.grid(True, alpha=0.2)

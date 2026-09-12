@@ -238,6 +238,10 @@ class VLLMLLMClass(LLM):
         reasoning_effort: str | None = None,  # "low"/"medium"/"high" for reasoning models
         max_model_len: int = 4096,            # cap KV cache — 131k default OOMs on 80GB
         gpu_memory_utilization: float = 0.90,
+        dtype: str = 'bfloat16',
+        enforce_eager: bool = True,
+        expert_parallel: bool = False,
+        kv_cache_dtype: str | None = None,
         system_prompt: str | None = None,
     ) -> None:
         super().__init__(samples_per_prompt)
@@ -250,15 +254,20 @@ class VLLMLLMClass(LLM):
 
         self._reasoning_effort = reasoning_effort
         print(f"[VLLMLLMClass] Loading model: {model}  (this may take a minute…)")
-        self._engine = VLLMEngine(
-            model=model,
-            tensor_parallel_size=tensor_parallel_size,
-            dtype="bfloat16",
-            enforce_eager=True,
-            max_model_len=max_model_len,
-            gpu_memory_utilization=gpu_memory_utilization,
-            trust_remote_code=True,
-        )
+        engine_args = {
+            'model': model,
+            'tensor_parallel_size': tensor_parallel_size,
+            'dtype': dtype,
+            'enforce_eager': enforce_eager,
+            'max_model_len': max_model_len,
+            'gpu_memory_utilization': gpu_memory_utilization,
+            'trust_remote_code': True,
+        }
+        if expert_parallel:
+            engine_args['enable_expert_parallel'] = True
+        if kv_cache_dtype is not None:
+            engine_args['kv_cache_dtype'] = kv_cache_dtype
+        self._engine = VLLMEngine(**engine_args)
         self._tokenizer = self._engine.get_tokenizer()
         self._harmony = '<|channel|>' in self._tokenizer.get_vocab()
         if self._harmony:
