@@ -297,15 +297,17 @@ class VLLMLLMClass(LLM):
             {"role": "user",   "content": prompt},
         ]
         # apply_chat_template handles different model families automatically
-        template_kwargs = dict(tokenize=False, add_generation_prompt=True)
+        template_kwargs = dict(tokenize=True, add_generation_prompt=True)
         if self._reasoning_effort is not None:
             template_kwargs["reasoning_effort"] = self._reasoning_effort
         try:
-            full_prompt = self._tokenizer.apply_chat_template(messages, **template_kwargs)
+            token_ids = self._tokenizer.apply_chat_template(messages, **template_kwargs)
         except Exception:
             # fallback for models without a registered chat template
-            full_prompt = f"{self._SYSTEM_PROMPT}\n\n{messages[-1]['content']}"
-        outputs = self._engine.generate([full_prompt], self._sampling_params)
+            text = f"{self._SYSTEM_PROMPT}\n\n{messages[-1]['content']}"
+            token_ids = self._tokenizer(text).input_ids
+        outputs = self._engine.generate([{'prompt_token_ids': token_ids}],
+                                        self._sampling_params)
         if not self._harmony:
             return [o.text for o in outputs[0].outputs]
         answers = []
