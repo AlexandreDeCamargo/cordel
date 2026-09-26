@@ -684,7 +684,6 @@ def run_nof(
     rmin: float | None = None,
     rmax: float | None = nof_data.DEFAULT_RMAX,
     live_tol: float = 1e-3,
-    gauge_tol: float = nof_scf.GAUGE_TOL,
     use_mom: bool = True,
     calc_dir: str | None = None,
     seed_set: str = 'strong',
@@ -707,7 +706,7 @@ def run_nof(
 
     systems = [nof_data.precompute_nof_reference(
         molecule=molecule, basis=basis, r_range=r_range, n_geom=n_geom,
-        rmin=rmin, rmax=rmax, live_tol=live_tol, gauge_tol=gauge_tol, use_mom=use_mom,
+        rmin=rmin, rmax=rmax, live_tol=live_tol, use_mom=use_mom,
         calc_dir=calc_dir, inter=inter, quad=quad) for molecule in molecules]
     data = nof_data.stack_systems(systems)
     inputs = [(data,)]
@@ -724,7 +723,6 @@ def run_nof(
                 'rmin': rmin,
                 'rmax': rmax,
                 'live_tol': live_tol,
-                'gauge_tol': gauge_tol,
                 'use_mom': use_mom,
                 'calc_dir': calc_dir,
                 'r_values': s['r_values'].tolist(),
@@ -867,10 +865,6 @@ def cli() -> None:
                         help='Upper bond-length bound in Angstrom (nof, default: none, all geometries)')
     parser.add_argument('--nof-live-tol', type=float, default=1e-3,
                         help='Drop rows with sqrt(n_p*n_q) below this (nof, default: 1e-3)')
-    parser.add_argument('--nof-gauge-tol', type=float, default=nof_scf.GAUGE_TOL,
-                        help='largest 2-RDM shift between random gauge starts that is '
-                             'still accepted inside degenerate natural-orbital blocks; '
-                             'raise it to run systems with degenerate orbitals (N2, Li2)')
     parser.add_argument('--nof-no-mom', action='store_true',
                         help='Disable sequential MOM in the SCF scan (nof)')
     parser.add_argument('--nof-data-dir', default=None,
@@ -933,7 +927,6 @@ def cli() -> None:
             rmin=args.nof_rmin,
             rmax=args.nof_rmax,
             live_tol=args.nof_live_tol,
-            gauge_tol=args.nof_gauge_tol,
             use_mom=not args.nof_no_mom,
             calc_dir=args.nof_data_dir,
             seed_set=args.nof_seeds,

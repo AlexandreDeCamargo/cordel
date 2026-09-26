@@ -291,7 +291,6 @@ def precompute_nof_reference(
     rmin: float | None = None,
     rmax: float | None = DEFAULT_RMAX,
     live_tol: float = 1e-3,
-    gauge_tol: float = nof_scf.GAUGE_TOL,
     use_mom: bool = True,
     calc_dir: str | None = None,
     inter: bool = False,
@@ -335,7 +334,7 @@ def precompute_nof_reference(
               f'MOM {"on" if use_mom else "off"})...')
         n_data, rdm2, mi, r_values, e_fci, degeneracy, ints = nof_scf.compute_scan(
             molecule=molecule, basis=basis, r_values=grid[keep], use_mom=use_mom,
-            with_integrals=True, live_tol=live_tol, gauge_tol=gauge_tol)
+            with_integrals=True, live_tol=live_tol)
         print(f'  E_FCI from {e_fci.min():.8f} to {e_fci.max():.8f} Ha')
 
     print(f'  smallest relative occupation gap: {degeneracy:.3e}')
