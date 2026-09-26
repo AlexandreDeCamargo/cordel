@@ -25,6 +25,8 @@ GEOMETRIES = {
     'H6_linear': lambda r: _linear_h_chain(6, r),
     'H2': lambda r: f'H  0.000000  0.000000  0.000000\nH  0.000000  0.000000  {r:.6f}',
     'LiH': lambda r: f'Li  0.000000  0.000000  0.000000\nH   0.000000  0.000000  {r:.6f}',
+    'N2': lambda r: f'N  0.000000  0.000000  0.000000\nN  0.000000  0.000000  {r:.6f}',
+    'Li2': lambda r: f'Li  0.000000  0.000000  0.000000\nLi  0.000000  0.000000  {r:.6f}',
 }
 
 
@@ -186,7 +188,8 @@ def no_integrals(mol, c_no):
 
 
 def compute_scan(molecule='H4_linear', basis='6-31g', r_values=None,
-                 use_mom=True, verbose=True, with_integrals=False, live_tol=1e-3):
+                 use_mom=True, verbose=True, with_integrals=False, live_tol=1e-3,
+                 gauge_tol=GAUGE_TOL):
     from pyscf import fci, gto, scf
     from pyscf.scf import addons as scf_addons
     from pyscf.tools import mo_mapping
@@ -267,7 +270,7 @@ def compute_scan(molecule='H4_linear', basis='6-31g', r_values=None,
                     _rotate(rdm2_no, rot @ _pm_gauge(c_no @ rot, blocks, s_ao, ao_atom)),
                     occ, live_tol)
                 worst_gauge = max(worst_gauge, float(np.abs(alt - fixed).max()))
-            if worst_gauge > GAUGE_TOL:
+            if worst_gauge > gauge_tol:
                 raise ValueError(
                     f'at R={r:.4f} A the occupations are degenerate and Pipek-Mezey '
                     'localization does not pin down the natural orbitals inside the '

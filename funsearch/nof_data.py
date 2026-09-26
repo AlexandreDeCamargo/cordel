@@ -111,7 +111,7 @@ def _mi_pairing(n_data, mi):
         if q in heads:
             continue
         groups[max(heads, key=lambda h: strength[h, q])].append(q)
-    pairs = [sorted(g) for g in groups.values() if len(g) > 1]
+    pairs = [sorted(g) for g in groups.values()]
     if not pairs:
         raise ValueError('mutual-information pairing produced no subspace')
     return pairs
@@ -291,6 +291,7 @@ def precompute_nof_reference(
     rmin: float | None = None,
     rmax: float | None = DEFAULT_RMAX,
     live_tol: float = 1e-3,
+    gauge_tol: float = nof_scf.GAUGE_TOL,
     use_mom: bool = True,
     calc_dir: str | None = None,
     inter: bool = False,
@@ -334,7 +335,7 @@ def precompute_nof_reference(
               f'MOM {"on" if use_mom else "off"})...')
         n_data, rdm2, mi, r_values, e_fci, degeneracy, ints = nof_scf.compute_scan(
             molecule=molecule, basis=basis, r_values=grid[keep], use_mom=use_mom,
-            with_integrals=True, live_tol=live_tol)
+            with_integrals=True, live_tol=live_tol, gauge_tol=gauge_tol)
         print(f'  E_FCI from {e_fci.min():.8f} to {e_fci.max():.8f} Ha')
 
     print(f'  smallest relative occupation gap: {degeneracy:.3e}')
@@ -381,6 +382,7 @@ def precompute_nof_reference(
               'sign does not factorise and folding is lossy')
 
     scales = np.mean(np.abs(targets), axis=0)
+    scales = np.maximum(scales, 1e-2 * scales.max())
     print(f'  {"block":>6} {"scale":>11} {"L1 seed":>11} {"L1 rescaled":>12} {"coef":>9}')
     for k in range(3):
         y, bcol = targets[:, k], base[:, k]

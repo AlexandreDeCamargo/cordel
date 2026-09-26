@@ -143,7 +143,8 @@ def _runtime_scan(st):
     n_data, rdm2, _, r_values, e_fci, _, ints = nof_scf.compute_scan(
         molecule=st['molecule'], basis=st['basis'], r_values=grid[_window(grid, st)],
         use_mom=st.get('use_mom', True), verbose=False, with_integrals=True,
-        live_tol=st['live_tol'])
+        live_tol=st['live_tol'],
+        gauge_tol=st.get('gauge_tol', nof_scf.GAUGE_TOL))
     return n_data, rdm2, r_values, e_fci, ints
 
 

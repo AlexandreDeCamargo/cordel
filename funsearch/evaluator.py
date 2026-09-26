@@ -272,7 +272,8 @@ class Evaluator:
         """
         Args:
             on_register: Optional callback called after every successful
-                registration as ``on_register(func_str: str, score: float)``.
+                registration as ``on_register(func_str, score, metadata,
+                island_id)``.
                 Use this to hook in a ProgressLogger.
         """
         self._database = database
@@ -336,7 +337,7 @@ class Evaluator:
             if self._on_register is not None:
                 score = sum(scores_per_test.values()) / len(scores_per_test)
                 # Pass the full function string (correct signature + body).
-                self._on_register(str(new_function), score, result_metadata)
+                self._on_register(str(new_function), score, result_metadata, island_id)
         else:
             body_preview = new_function.body.strip().split('\n')[0][:60]
             print(f'  [eval] DISCARDED (0/{len(self._inputs)} tests passed): {body_preview}')

@@ -65,7 +65,8 @@ class ProgressLogger:
     # Public API
     # ------------------------------------------------------------------
 
-    def log(self, func_str: str, score: float, metadata: dict | None = None) -> None:
+    def log(self, func_str: str, score: float, metadata: dict | None = None,
+            island_id: int | None = None) -> None:
         """Called once per successfully evaluated function.
 
         Args:
@@ -89,7 +90,8 @@ class ProgressLogger:
         self._print(body, score, elapsed, is_new_best)
 
         if self._save_dir is not None:
-            self._append_jsonl(func_str, body, score, elapsed, is_new_best, params_opt)
+            self._append_jsonl(func_str, body, score, elapsed, is_new_best,
+                               params_opt, island_id)
             self._write_summary()
 
     @property
@@ -144,6 +146,7 @@ class ProgressLogger:
         elapsed: float,
         is_new_best: bool,
         params_opt: list | None = None,
+        island_id: int | None = None,
     ) -> None:
         entry = {
             'iteration': self._iteration,
@@ -151,6 +154,7 @@ class ProgressLogger:
             'body': body.strip(),
             'func_str': func_str.strip(),
             'is_new_best': is_new_best,
+            'island_id': island_id,
             'elapsed_s': round(elapsed, 2),
             'timestamp': round(time.time(), 3),
             'params_opt': params_opt,
