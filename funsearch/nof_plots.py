@@ -73,7 +73,8 @@ def _plot_trajectory(rows, label, path):
     return path
 
 
-def _plot_element(k, p, q, r_values, target, best, start, fitted, tol, label, path, note=None):
+def _plot_element(k, p, q, r_values, target, best, start, fitted, tol, label, path,
+                  note=None, ref='FCI'):
     name = SIGNED_L if note and k == 2 else BLOCKS[k][1]
     err = float(np.nanmax(np.abs(best - target)))
     window = '' if fitted.all() else (f'; fitted at {int(fitted.sum())} of '
@@ -81,10 +82,10 @@ def _plot_element(k, p, q, r_values, target, best, start, fitted, tol, label, pa
     fig, ax = plt.subplots(figsize=(8, 6))
     ax.plot(r_values, start, '--', color=GRAY, lw=1.5, label='starting function (fitted)')
     ax.plot(r_values, best, '-', color=RED, lw=2, label='discovered functional')
-    ax.plot(r_values, target, 'o', mfc='none', mec='black', ms=5, mew=0.8, label='FCI')
+    ax.plot(r_values, target, 'o', mfc='none', mec='black', ms=5, mew=0.8, label=ref)
     ax.set_title(f'{label}: {name} for orbitals (p, q) = ({p}, {q})\n'
                  + (f'{note}\n' if note else '')
-                 + f'max |discovered - FCI| = {err:.1e}{window}', fontsize=11)
+                 + f'max |discovered - {ref}| = {err:.1e}{window}', fontsize=11)
     ax.set_xlabel('R (Å)', fontsize=12)
     ax.set_ylabel(f'{name}  (pair-normalized)', fontsize=12)
     ax.grid(True, alpha=0.2)
@@ -95,15 +96,15 @@ def _plot_element(k, p, q, r_values, target, best, start, fitted, tol, label, pa
     return path
 
 
-def _plot_energy(r_values, e_fci, e_best, e_start, e_limit, label, path,
-                 limit_label='same ansatz with the exact FCI intra-pair J/K/L',
-                 title=None):
+def _plot_energy(r_values, e_fci, e_best, e_start, e_limit, label, path, ref='FCI',
+                 limit_label=None, title=None):
     fig, (top, bottom) = plt.subplots(2, 1, figsize=(8, 7), sharex=True,
                                       gridspec_kw={'height_ratios': [3, 2]})
     top.plot(r_values, e_start, '--', color=GRAY, lw=1.5, label='starting function (fitted)')
-    top.plot(r_values, e_limit, ':', color='black', lw=1.5, label=limit_label)
+    if e_limit is not None:
+        top.plot(r_values, e_limit, ':', color='black', lw=1.5, label=limit_label)
     top.plot(r_values, e_best, '-', color=RED, lw=2, label='discovered functional')
-    top.plot(r_values, e_fci, 'o', mfc='none', mec='black', ms=5, mew=1, label='FCI')
+    top.plot(r_values, e_fci, 'o', mfc='none', mec='black', ms=5, mew=1, label=ref)
     top.set_ylabel('E (Ha)')
     top.legend(fontsize=9, loc='best')
     top.grid(True, alpha=0.2)
@@ -111,14 +112,15 @@ def _plot_energy(r_values, e_fci, e_best, e_start, e_limit, label, path,
     floor = 1e-12
     bottom.semilogy(r_values, np.maximum(np.abs(e_start - e_fci) * 1e3, floor), '--', color=GRAY,
                     lw=1.5, label='starting function')
-    bottom.semilogy(r_values, np.maximum(np.abs(e_limit - e_fci) * 1e3, floor), ':', color='black',
-                    lw=1.5, label=limit_label.split(' with ')[0])
+    if e_limit is not None:
+        bottom.semilogy(r_values, np.maximum(np.abs(e_limit - e_fci) * 1e3, floor), ':',
+                        color='black', lw=1.5, label=limit_label)
     bottom.semilogy(r_values, np.maximum(np.abs(e_best - e_fci) * 1e3, floor), '-', color=RED, lw=2,
                     label='discovered functional')
     bottom.axhline(1.6, color='black', lw=0.8, ls=':', label='chemical accuracy (1.6 mHa)')
     bottom.legend(fontsize=8, loc='best')
     bottom.set_xlabel('R (Å)')
-    bottom.set_ylabel('|E - E_FCI| (mHa)')
+    bottom.set_ylabel(f'|E - E_{ref}| (mHa)')
     bottom.grid(True, which='both', alpha=0.2)
     fig.tight_layout()
     fig.savefig(path, dpi=200)
@@ -163,16 +165,17 @@ def _predict_scalar(func_str, params, features, live):
     return out
 
 
-def _plot_quad_element(key, r_values, target, best, start, fitted, tol, label, path):
+def _plot_quad_element(key, r_values, target, best, start, fitted, tol, label, path,
+                       ref='FCI'):
     err = float(np.nanmax(np.abs(best - target)))
     window = '' if fitted.all() else (f'; fitted at {int(fitted.sum())} of '
                                       f'{len(r_values)} geometries')
     fig, ax = plt.subplots(figsize=(8, 6))
     ax.plot(r_values, start, '--', color=GRAY, lw=1.5, label='starting function (fitted)')
     ax.plot(r_values, best, '-', color=RED, lw=2, label='discovered law')
-    ax.plot(r_values, target, 'o', mfc='none', mec='black', ms=5, mew=0.8, label='FCI')
+    ax.plot(r_values, target, 'o', mfc='none', mec='black', ms=5, mew=0.8, label=ref)
     ax.set_title(f'{label}: four-index element {key}\n'
-                 f'max |discovered - FCI| = {err:.1e}{window}', fontsize=11)
+                 f'max |discovered - {ref}| = {err:.1e}{window}', fontsize=11)
     ax.set_xlabel('R (Å)', fontsize=12)
     ax.set_ylabel(r'$\Delta_{pqrs} = \Gamma_{pqrs} / 2$  (pair-normalized)', fontsize=12)
     ax.grid(True, alpha=0.2)
@@ -184,6 +187,7 @@ def _plot_quad_element(key, r_values, target, best, start, fitted, tol, label, p
 
 
 def _plot_quad_system(st, best, start, out_dir):
+    ref = st.get('method', 'fci').upper()
     label = f"{st['molecule']}/{st['basis']}"
     if st.get('calc_dir'):
         n_data, rdm2, r_values, e_fci, ints = _stored_scan(st)
@@ -213,14 +217,14 @@ def _plot_quad_system(st, best, start, out_dir):
                                             minlength=ngeo)
     e_best, e_start = energy(full_best), energy(full_start)
     print(f'  {label} four-index elements carry {np.abs(e_base - e_fci).max() * 1e3:.1f} mHa '
-          f'at worst; with the discovered law max |E - E_FCI| = '
+          f'at worst; with the discovered law max |E - E_{ref}| = '
           f'{np.abs(e_best - e_fci).max() * 1e3:.2e} mHa, mean '
           f'{np.abs(e_best - e_fci).mean() * 1e3:.2e} mHa')
     paths.append(_plot_energy(
         r_values, e_fci, e_best, e_start, e_base, label,
         os.path.join(out_dir, 'energy_vs_R.png'),
         limit_label='four-index elements set to zero',
-        title=f'{label}: energy with the FCI 2-RDM except the four-index elements between\n'
+        title=f'{label}: energy with the {ref} 2-RDM except the four-index elements between\n'
               'two pairs, which come from the discovered law'))
     return paths
 
@@ -240,6 +244,7 @@ def plot_run(run_dir):
 
 def _plot_system(st, best, start, out_dir):
     label = f"{st['molecule']}/{st['basis']}"
+    ref = st.get('method', 'fci').upper()
     if st.get('calc_dir'):
         n_data, rdm2, r_values, e_fci, ints = _stored_scan(st)
     else:
@@ -277,12 +282,13 @@ def _plot_system(st, best, start, out_dir):
         shown += 1
         p, q = divmod(int(pair_ids[j * ngeo]), norb)
         note = (None if j * ngeo < n_same
-                else 'orbitals of different pairs: fitted through the energy, not to FCI')
+                else 'orbitals of different pairs: fitted through the energy, not to '
+                     f'{ref}')
         for k, (letter, _) in enumerate(BLOCKS):
             _plot_element(k, p, q, r_values, targets[sl, k], pred_best[sl, k], pred_start[sl, k],
                           live[sl], st['live_tol'], label,
                           os.path.join(folders[k], f'{letter}_{p:0{width}d}_{q:0{width}d}.png'),
-                          note=note)
+                          note=note, ref=ref)
     print(f'  {label} element plots: {shown} of {npair} orbital pairs, the rest never pass '
           f'the live threshold and were not fitted')
     paths = list(folders)
@@ -299,15 +305,16 @@ def _plot_system(st, best, start, out_dir):
         print(f'  WARNING: the discovered functional is not finite on {bad} rows; they keep '
               'the mean field in the energy')
     control = float(np.abs(e_check - e_fci).max())
-    print(f'  {label} energy check: FCI 2-RDM reproduces E_FCI to {control:.1e} Ha')
+    print(f'  {label} energy check: {ref} 2-RDM reproduces E_{ref} to {control:.1e} Ha')
     if control > 1e-6:
-        print('  WARNING: the rebuilt FCI energy disagrees with E_FCI; the energy plot is not trustworthy')
-    print(f'  max |E - E_FCI| of the functional prediction: discovered '
+        print(f'  WARNING: the rebuilt {ref} energy disagrees with E_{ref}; the energy '
+              'plot is not trustworthy')
+    print(f'  max |E - E_{ref}| of the functional prediction: discovered '
           f'{np.abs(e_best - e_fci).max() * 1e3:.2e} mHa, starting '
           f'{np.abs(e_start - e_fci).max() * 1e3:.2e} mHa, exact intra-pair J/K/L '
           f'{np.abs(e_limit - e_fci).max() * 1e3:.2e} mHa')
-    paths.append(_plot_energy(r_values, e_fci, e_best, e_start, e_limit, label,
-                              os.path.join(out_dir, 'energy_vs_R.png')))
+    paths.append(_plot_energy(r_values, e_fci, e_best, e_start, None, label,
+                              os.path.join(out_dir, 'energy_vs_R.png'), ref=ref))
     return paths
 
 
