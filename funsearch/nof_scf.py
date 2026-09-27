@@ -187,8 +187,56 @@ def no_integrals(mol, c_no):
     }
 
 
+def _solve_doci(mol, mf, orbitals, mo_start):
+    from pyscf import ao2mo
+    from pyscf.fci import cistring
+    from pyscf.mcscf import mc1step
+    try:
+        from pyscf.doci import doci_slow
+    except ImportError as exc:
+        raise ImportError(
+            "method='doci' needs the PySCF DOCI extension:\n"
+            '    pip install git+https://github.com/pyscf/doci') from exc
+
+    norb = mf.mo_coeff.shape[1]
+    nelec = mol.nelectron
+    if nelec % 2:
+        raise ValueError('DOCI is defined for an even electron count')
+
+    if orbitals == 'oo':
+        best = None
+        starts = [mf.mo_coeff] if mo_start is None else [mo_start, mf.mo_coeff]
+        for start_mo in starts:
+            mc = mc1step.CASSCF(mf, norb, nelec)
+            mc.fcisolver = doci_slow.DOCI(mol)
+            mc.internal_rotation = True
+            mc.conv_tol = 1e-12
+            mc.max_cycle_macro = 500
+            mc.verbose = 0
+            res = mc.kernel(start_mo)
+            if not mc.converged:
+                print('  WARNING: oo-DOCI orbital optimisation did not converge')
+            if best is None or res[0] < best[0]:
+                best = (res[0], mc.mo_coeff.copy(), np.asarray(mc.ci).copy())
+        energy, mo_coeff, vec = best
+    elif orbitals == 'hf':
+        mo_coeff = mf.mo_coeff
+        h1 = mo_coeff.T @ mf.get_hcore() @ mo_coeff
+        eri = ao2mo.restore(1, ao2mo.kernel(mol, mo_coeff), norb)
+        energy, vec = doci_slow.kernel(h1, eri, norb, nelec, ecore=mol.energy_nuc())
+    else:
+        raise ValueError(f"doci_orbitals must be 'oo' or 'hf', got {orbitals!r}")
+
+    rdm1_mo, rdm2_mo = doci_slow.make_rdm12(vec, norb, nelec)
+    na = cistring.num_strings(norb, nelec // 2)
+    civec = np.zeros((na, na))
+    civec[np.arange(na), np.arange(na)] = np.asarray(vec).ravel()
+    return float(energy), mo_coeff, civec, rdm1_mo, rdm2_mo
+
+
 def compute_scan(molecule='H4_linear', basis='6-31g', r_values=None,
-                 use_mom=True, verbose=True, with_integrals=False, live_tol=1e-3):
+                 use_mom=True, verbose=True, with_integrals=False, live_tol=1e-3,
+                 method='fci', doci_orbitals='oo'):
     from pyscf import fci, gto, scf
     from pyscf.scf import addons as scf_addons
     from pyscf.tools import mo_mapping
@@ -201,7 +249,7 @@ def compute_scan(molecule='H4_linear', basis='6-31g', r_values=None,
     r_values = np.asarray(r_values, dtype=np.float64)
 
     n_list, rdm_list, mi_list, e_list, int_list = [], [], [], [], []
-    mol_prev = c_mo_prev = c_no_prev = None
+    mol_prev = c_mo_prev = c_no_prev = mo_opt_prev = None
     worst_degeneracy = np.inf
     worst_gauge, n_degenerate = 0.0, 0
     rng = np.random.default_rng(0)
@@ -222,23 +270,33 @@ def compute_scan(molecule='H4_linear', basis='6-31g', r_values=None,
         mf.verbose = 0
         mf.kernel()
 
-        cisolver = fci.FCI(mol, mf.mo_coeff)
-        cisolver.conv_tol = 1e-12
-        cisolver.max_cycle = 500
-        cisolver.verbose = 0
-        e_fci, fcivec = cisolver.kernel()
-
         norb = mf.mo_coeff.shape[1]
         nelec = mol.nelec
-        rdm1_mo = cisolver.make_rdm1(fcivec, norb, nelec)
-        rdm2_mo = cisolver.make_rdm2(fcivec, norb, nelec)
+        if method == 'doci':
+            start = mo_opt_prev
+            if start is not None and mol_prev is not None:
+                start = scf_addons.project_mo_nr2nr(mol_prev, start, mol)
+            e_fci, mo_basis, fcivec, rdm1_mo, rdm2_mo = _solve_doci(
+                mol, mf, doci_orbitals, start)
+            mo_opt_prev = mo_basis
+        elif method == 'fci':
+            cisolver = fci.FCI(mol, mf.mo_coeff)
+            cisolver.conv_tol = 1e-12
+            cisolver.max_cycle = 500
+            cisolver.verbose = 0
+            e_fci, fcivec = cisolver.kernel()
+            mo_basis = mf.mo_coeff
+            rdm1_mo = cisolver.make_rdm1(fcivec, norb, nelec)
+            rdm2_mo = cisolver.make_rdm2(fcivec, norb, nelec)
+        else:
+            raise ValueError(f"method must be 'fci' or 'doci', got {method!r}")
 
         occ_diag, u_diag = np.linalg.eigh(rdm1_mo)
         rdm2_no = np.einsum('pi,qj,rk,sl,pqrs->ijkl',
                             u_diag.conj(), u_diag, u_diag.conj(), u_diag,
                             rdm2_mo, optimize=True)
         rdm2_no[np.abs(rdm2_no) < RDM2_TRUNCATION_TOL] = 0.0
-        c_no_diag = mf.mo_coeff @ u_diag
+        c_no_diag = mo_basis @ u_diag
 
         if use_mom and c_no_prev is not None:
             s_ao = gto.intor_cross('int1e_ovlp', mol_prev, mol)
@@ -258,7 +316,7 @@ def compute_scan(molecule='H4_linear', basis='6-31g', r_values=None,
 
         worst_degeneracy = min(worst_degeneracy, _max_degeneracy(occ))
         blocks = _degenerate_blocks(occ, DEGENERACY_RTOL)
-        if blocks:
+        if blocks and method != 'doci':
             n_degenerate += 1
             s_ao, ao_atom = mol.intor('int1e_ovlp'), _ao_atom(mol)
             v = _pm_gauge(c_no, blocks, s_ao, ao_atom)
@@ -292,7 +350,7 @@ def compute_scan(molecule='H4_linear', basis='6-31g', r_values=None,
         mol_prev, c_mo_prev, c_no_prev = mol, mf.mo_coeff, c_no
 
         if verbose and (idx % 10 == 0 or idx == len(r_values) - 1):
-            print(f'  R={r:.4f} A  E_FCI={e_fci:.8f} Ha  '
+            print(f'  R={r:.4f} A  E_{method.upper()}={e_fci:.8f} Ha  '
                   f'occ_max={occ.max():.6f}')
 
     if n_degenerate and verbose:

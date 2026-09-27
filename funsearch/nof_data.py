@@ -291,6 +291,8 @@ def precompute_nof_reference(
     rmin: float | None = None,
     rmax: float | None = DEFAULT_RMAX,
     live_tol: float = 1e-3,
+    method: str = 'fci',
+    doci_orbitals: str = 'oo',
     use_mom: bool = True,
     calc_dir: str | None = None,
     inter: bool = False,
@@ -328,13 +330,14 @@ def precompute_nof_reference(
             keep &= grid <= rmax
         if not keep.any():
             raise ValueError(f'R window [{rmin}, {rmax}] kept no geometries')
-        print(f'Computing {molecule}/{basis} FCI scan '
+        print(f'Computing {molecule}/{basis} {method.upper()} scan '
               f'({int(keep.sum())} of {n_geom} geometries in '
               f'R = [{r_range[0]}, {r_range[1]}], window [{rmin}, {rmax}], '
               f'MOM {"on" if use_mom else "off"})...')
         n_data, rdm2, mi, r_values, e_fci, degeneracy, ints = nof_scf.compute_scan(
             molecule=molecule, basis=basis, r_values=grid[keep], use_mom=use_mom,
-            with_integrals=True, live_tol=live_tol)
+            with_integrals=True, live_tol=live_tol, method=method,
+            doci_orbitals=doci_orbitals)
         print(f'  E_FCI from {e_fci.min():.8f} to {e_fci.max():.8f} Ha')
 
     print(f'  smallest relative occupation gap: {degeneracy:.3e}')

@@ -107,10 +107,7 @@ def _plot_energy(r_values, e_fci, e_best, e_start, e_limit, label, path,
     top.set_ylabel('E (Ha)')
     top.legend(fontsize=9, loc='best')
     top.grid(True, alpha=0.2)
-    top.set_title(title or (f'{label}: energy predicted by the functional (mean field + '
-                            'n(1-n) diagonal + intra-pair J/K/L,\nevery other 2-RDM element '
-                            'zero; FCI natural orbitals, no FCI 2-RDM values used)'),
-                  fontsize=10)
+    top.set_title(title or label, fontsize=11)
     floor = 1e-12
     bottom.semilogy(r_values, np.maximum(np.abs(e_start - e_fci) * 1e3, floor), '--', color=GRAY,
                     lw=1.5, label='starting function')
@@ -143,7 +140,8 @@ def _runtime_scan(st):
     n_data, rdm2, _, r_values, e_fci, _, ints = nof_scf.compute_scan(
         molecule=st['molecule'], basis=st['basis'], r_values=grid[_window(grid, st)],
         use_mom=st.get('use_mom', True), verbose=False, with_integrals=True,
-        live_tol=st['live_tol'])
+        live_tol=st['live_tol'], method=st.get('method', 'fci'),
+        doci_orbitals=st.get('doci_orbitals', 'oo'))
     return n_data, rdm2, r_values, e_fci, ints
 
 
