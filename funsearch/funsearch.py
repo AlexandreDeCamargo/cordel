@@ -559,6 +559,50 @@ NOF_SYSTEM_PROMPT = (
     "- Fractional powers are worth trying, not only polynomials."
 )
 
+NOF_AB_PROMPT_DOCSTRING = (
+    'Vectorized function of arrays a, b in [0, 1] with a >= b, returning a tuple '
+    'of three arrays of the same shape. Scored by relative error against three '
+    'hidden targets plus an inequality penalty; params[0..4] are fitted '
+    'automatically. All three targets vanish as a*b goes to zero. Fractional '
+    'powers are worth trying. Guard divisions and roots '
+    '(e.g. np.sqrt(np.maximum(a * b, 0.0))).'
+)
+
+NOF_AB_SYSTEM_PROMPT = (
+    "You will be shown Python code ending with an incomplete function that maps "
+    "two numpy arrays (a, b) and a parameter vector params to a tuple of three "
+    "output arrays. Each earlier version has a docstring with its results: the "
+    "score (higher is better, 0 is perfect), the relative error of each of the "
+    "three outputs, an inequality penalty, and the fitted value of every "
+    "parameter it uses. When the rows come from several datasets the errors are "
+    "listed per dataset, and one set of params must fit every dataset at once.\n\n"
+    "How params work:\n"
+    "- params[0] to params[4] are five free constants, fitted automatically to "
+    "minimise the error. Write the shape of the function; all numeric "
+    "coefficients must come from params.\n"
+    "- A parameter can appear anywhere, including as an exponent, e.g. "
+    "a ** params[2].\n"
+    "- Each index is one independent constant. Reusing an index in two terms "
+    "forces them to share one value; use different indices for terms that "
+    "should vary independently.\n"
+    "- Only params[0] to params[4] exist.\n\n"
+    "First write a short diagnosis in plain prose, 2-4 sentences: which output "
+    "has the largest error, what the fitted parameters of the earlier versions "
+    "suggest (for example, a parameter fitted to about zero marks a term that "
+    "does nothing), and the single change you will make.\n\n"
+    "Then give the function body in one ```python block that starts at the "
+    "beginning of a line, not indented and not inside a list. Write only "
+    "executable statements and a return: no def line, docstring, or comments.\n\n"
+    "Rules for the code:\n"
+    "- a and b are arrays in [0, 1] with a >= b on every row; return a tuple of "
+    "exactly three arrays, each the same shape as a.\n"
+    "- Use np (numpy) operations only.\n"
+    "- Guard divisions and roots, e.g. np.sqrt(np.maximum(a * b, 0.0)).\n\n"
+    "Hints about the search space, not the answer:\n"
+    "- All three targets vanish as a*b goes to zero.\n"
+    "- Fractional powers are worth trying, not only polynomials."
+)
+
 NOF_INTER_PROMPT_DOCSTRING = (
     'Vectorized function of arrays a, b in [0, 1] with a >= b, c in [0, 1) and '
     's in {0, 1} returning a tuple of three arrays of the same shape. Rows with s = 1 are scored by '
@@ -692,6 +736,7 @@ def run_nof(
     timeout_seconds: int = 120,
     inter: bool = False,
     quad: bool = False,
+    no_coupling: bool = False,
 ) -> None:
     molecules = molecules or [nof_data.DEFAULT_MOLECULE]
     if save_dir is None:
@@ -701,7 +746,8 @@ def run_nof(
                                 f"{'+'.join(molecules)}_{basis}_{seed_set}{mode}_{stamp}")
 
     spec_name = ('nof_spec_quad.py' if quad else
-                 'nof_spec_inter.py' if inter else 'nof_spec.py')
+                 'nof_spec_inter.py' if inter else
+                 'nof_spec_ab.py' if no_coupling else 'nof_spec.py')
     spec_path = os.path.join(os.path.dirname(__file__), spec_name)
     with open(spec_path) as f:
         specification = f.read()
@@ -736,6 +782,7 @@ def run_nof(
                 'scales': s['scales'] if quad else s['scales'].tolist(),
                 'inter': inter,
                 'quad': quad,
+                'no_coupling': no_coupling,
             } for s in systems]}, f, indent=2)
 
     main(
@@ -763,9 +810,11 @@ def run_nof(
         timeout_seconds=timeout_seconds,
         seeds=NOF_SEED_SETS[seed_set],
         prompt_docstring=(NOF_QUAD_PROMPT_DOCSTRING if quad else
-                          NOF_INTER_PROMPT_DOCSTRING if inter else NOF_PROMPT_DOCSTRING),
+                          NOF_INTER_PROMPT_DOCSTRING if inter else
+                          NOF_AB_PROMPT_DOCSTRING if no_coupling else NOF_PROMPT_DOCSTRING),
         system_prompt=(NOF_QUAD_SYSTEM_PROMPT if quad else
-                       NOF_INTER_SYSTEM_PROMPT if inter else NOF_SYSTEM_PROMPT),
+                       NOF_INTER_SYSTEM_PROMPT if inter else
+                       NOF_AB_SYSTEM_PROMPT if no_coupling else NOF_SYSTEM_PROMPT),
     )
 
     try:
@@ -870,6 +919,9 @@ def cli() -> None:
                         help='Upper bond-length bound in Angstrom (nof, default: none, all geometries)')
     parser.add_argument('--nof-live-tol', type=float, default=1e-3,
                         help='Drop rows with sqrt(n_p*n_q) below this (nof, default: 1e-3)')
+    parser.add_argument('--nof-no-coupling', action='store_true',
+                        help='drop the third input: the functional becomes a function of '
+                             'the two occupations alone')
     parser.add_argument('--nof-method', choices=['fci', 'doci'], default='fci',
                         help='reference wavefunction for the 2-RDM scan; doci is '
                              'seniority zero, for which the J/K/L ansatz is exact')
@@ -946,6 +998,7 @@ def cli() -> None:
             timeout_seconds=args.timeout,
             inter=args.nof_inter,
             quad=args.nof_quad,
+            no_coupling=args.nof_no_coupling,
         )
         return
 
