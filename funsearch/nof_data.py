@@ -1,4 +1,5 @@
 import glob
+import json
 import os
 import re
 
@@ -234,6 +235,72 @@ def _quad_rows(n_data, rdm2, pairs, ints):
             np.concatenate(row_ids))
 
 
+def jkl_law_from_run(run_dir, features):
+    import glob as _glob
+    with open(_glob.glob(os.path.join(run_dir, 'evaluations_*.jsonl'))[0]) as f:
+        rows = [json.loads(line) for line in f]
+    best = max(rows, key=lambda r: r['score'])
+    ns = {'np': np}
+    exec(best['func_str'], ns)
+    law = ns[best['func_str'].split('def ', 1)[1].split('(', 1)[0].strip()]
+    nargs = law.__code__.co_argcount - 1
+    with np.errstate(all='ignore'):
+        out = law(*[features[:, k] for k in range(nargs)],
+                  np.asarray(best['params_opt'], dtype=np.float64))
+    pred = np.column_stack([np.asarray(v, dtype=np.float64) * np.ones(len(features))
+                            for v in out])
+    return np.where(np.isfinite(pred), pred, 0.0), best
+
+
+def _beyond_rows(n_data, rdm2, pairs, ints):
+    n = n_data / 2.0
+    ngeo, norb = n_data.shape
+    eri = np.array([m['eri'] for m in ints])
+    hdiag = np.array([np.diag(m['h1']) for m in ints])
+    delta = 0.5 * rdm2 - 0.5 * _hf_rdm2(n_data)
+    same = _same_matrix(norb, pairs)
+    signs, _ = _signs_and_anchors(n_data, rdm2, pairs)
+    z = np.zeros(ngeo)
+    feats, targ, wts, fam, geo = [], [], [], [], []
+
+    def push(f, t, w, k):
+        ind = np.zeros((ngeo, 4))
+        ind[:, k] = 1.0
+        feats.append(np.column_stack(f + [ind]))
+        targ.append(t)
+        wts.append(w)
+        fam.append(np.full(ngeo, k))
+        geo.append(np.arange(ngeo))
+
+    for p in range(norb):
+        for q in range(p + 1, norb):
+            if same[p, q] <= 0.5:
+                continue
+            first = n[:, p] >= n[:, q]
+            a = np.where(first, n[:, p], n[:, q])
+            b = np.where(first, n[:, q], n[:, p])
+            ls = signs[:, p] * signs[:, q]
+            push([a, b, z, z, z, z, z], delta[:, p, p, q, q],
+                 2.0 * eri[:, p, p, q, q], 0)
+            push([a, b, z, z, z, z, z], delta[:, p, q, q, p],
+                 2.0 * eri[:, p, q, q, p], 1)
+            push([a, b, z, z, z, z, z], delta[:, p, q, p, q] * ls,
+                 2.0 * eri[:, p, q, p, q] * ls, 2)
+
+    for p, q, s, t in _quad_keys(norb, pairs):
+        push([n[:, p], n[:, q], n[:, s], n[:, t],
+              eri[:, p, q, s, t], eri[:, p, t, s, q],
+              hdiag[:, p] + hdiag[:, s] - hdiag[:, q] - hdiag[:, t]],
+             0.5 * rdm2[:, p, q, s, t], 4.0 * eri[:, p, q, s, t], 3)
+
+    return (np.vstack(feats), np.concatenate(targ), np.concatenate(wts),
+            np.concatenate(fam).astype(int), np.concatenate(geo))
+
+
+def _beyond_rows_marker():
+    return None
+
+
 def quad_base_rdm2(rdm2):
     import itertools
     out = rdm2.copy()
@@ -297,6 +364,8 @@ def precompute_nof_reference(
     calc_dir: str | None = None,
     inter: bool = False,
     quad: bool = False,
+    quad_base: str = 'fci',
+    beyond: bool = False,
 ) -> dict:
     if calc_dir is not None:
         n_data, rdm2, mi, r_values, dirs = _load_scan(calc_dir)
@@ -394,11 +463,49 @@ def precompute_nof_reference(
               f'{np.mean(np.abs(y - coef * bcol)):>12.4e} {coef:>9.6f}')
 
     extra = {}
+    if beyond:
+        b_feats, b_targets, b_weight, b_fam, b_geo = _beyond_rows(n_data, rdm2, pairs, ints)
+        b_live = np.prod(np.maximum(b_feats[:, :2], 0.0), axis=1) ** 0.5 > live_tol
+        b_live |= b_feats[:, 10] > 0.5
+        e_base = energies(ints, n_data, functional_rdm2(
+            n_data, np.zeros((0, 3)), np.zeros(0, dtype=int), np.zeros(0)))
+        b_scales = np.array([float(np.mean(np.abs(b_targets[(b_fam == k) & b_live])))
+                             for k in range(4)])
+        b_scales = np.maximum(b_scales, 1e-2 * b_scales.max())
+        e_scale = float(np.mean(np.abs(e_base - e_fci)))
+        exact = e_base + np.bincount(b_geo, weights=b_targets * b_weight,
+                                     minlength=len(e_base))
+        print(f'  beyond-JKL rows={len(b_targets)} '
+              f'(J/K/L/4-index {[int((b_fam == k).sum()) for k in range(4)]}); '
+              f'mean field misses {e_scale * 1e3:.1f} mHa, all four channels exact '
+              f'leaves {np.abs(exact - e_fci).max() * 1e3:.1f} mHa at worst')
+        return {
+            'features': b_feats, 'targets': b_targets, 'weight': b_weight,
+            'family': b_fam, 'geo': b_geo, 'live': b_live, 'scales': b_scales,
+            'e_base': e_base, 'e_fci': np.asarray(e_fci, dtype=np.float64),
+            'e_scale': e_scale, 'molecule': molecule, 'basis': basis,
+            'r_values': r_values, 'rmin': rmin, 'rmax': rmax, 'live_tol': live_tol,
+            'method': method, 'use_mom': use_mom, 'calc_dir': calc_dir,
+            'pairs': pairs, 'beyond': True,
+        }
     if quad:
         q_feats, q_targets, q_integral, q_ids = _quad_rows(n_data, rdm2, pairs, ints)
         q_geo = np.tile(np.arange(ngeo), len(q_ids) // ngeo)
         q_live = np.prod(np.maximum(q_feats[:, :4], 0.0), axis=1) ** 0.25 > live_tol
-        e_base = energies(ints, n_data, quad_base_rdm2(rdm2))
+        if quad_base == 'pnof5':
+            _ab = np.maximum(features[:, 0] * features[:, 1], 0.0)
+            _jkl = np.column_stack([-2.0 * _ab, _ab, np.sqrt(_ab)])
+        elif quad_base != 'fci':
+            _jkl, _best = jkl_law_from_run(quad_base, features)
+            print(f'  J/K/L baseline from {quad_base} '
+                  f'(score {_best["score"]:.4g}, iteration {_best["iteration"]})')
+        else:
+            _jkl = None
+        if _jkl is None:
+            e_base = energies(ints, n_data, quad_base_rdm2(rdm2))
+        else:
+            e_base = energies(ints, n_data,
+                              functional_rdm2(n_data, _jkl, pair_ids, ls_sign))
         weight = float(np.mean(np.abs(e_base - e_fci)))
         if float(np.mean(np.abs(q_targets[q_live]))) < 1e-6 or weight < 1e-6:
             raise ValueError(
@@ -486,6 +593,10 @@ def stack_systems(systems):
         'system': np.concatenate([np.full(len(s['features']), i) for i, s in enumerate(systems)]),
         'scales': np.array([s['scales'] for s in systems]),
     }
+    if systems[0].get('beyond'):
+        if len(systems) > 1:
+            raise ValueError('--nof-beyond fits one molecule at a time')
+        return systems[0]
     if systems[0].get('quad'):
         offsets = np.cumsum([0] + [len(s['e_fci']) for s in systems[:-1]])
         return {

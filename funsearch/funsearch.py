@@ -603,6 +603,55 @@ NOF_AB_SYSTEM_PROMPT = (
     "- Fractional powers are worth trying, not only polynomials."
 )
 
+NOF_BEYOND_PROMPT_DOCSTRING = (
+    'Vectorized function of arrays a, b, c, d in [0, 1], real arrays u, v, w, and '
+    'four indicator arrays tJ, tK, tL, tQ that are 1 on the rows of one channel and '
+    '0 elsewhere. Return ONE array of the same shape. Scored by the relative error '
+    'of each channel plus the error of a hidden linear total over all rows of a '
+    'sample; params[0..9] are fitted automatically. On tJ, tK and tL rows only a and '
+    'b are set and the targets vanish as a*b goes to zero; on tQ rows all of '
+    'a, b, c, d, u, v, w are set. Fractional powers are worth trying. Guard divisions '
+    'and roots (e.g. np.sqrt(np.maximum(a * b, 0.0))).'
+)
+
+NOF_BEYOND_SYSTEM_PROMPT = (
+    "You will be shown Python code ending with an incomplete function that maps "
+    "eleven numpy arrays and a parameter vector params to ONE output array. The "
+    "rows come from four different channels; tJ, tK, tL and tQ are indicators that "
+    "are 1 on the rows of their channel and 0 on every other row, so a natural "
+    "shape is tJ * (...) + tK * (...) + tL * (...) + tQ * (...).\n\n"
+    "What each channel sees:\n"
+    "- tJ, tK, tL rows: only a and b are set, both in [0, 1] with a >= b; c, d, u, "
+    "v, w are zero. These three targets vanish as a*b goes to zero.\n"
+    "- tQ rows: a, b, c, d are four occupations in [0, 1] and u, v, w are real "
+    "quantities of the same row. This target vanishes as a*b*c*d goes to zero.\n\n"
+    "Each earlier version has a docstring with its results: the score (higher is "
+    "better, 0 is perfect), the relative error of each of the four channels, the "
+    "error of the total, and the fitted value of every parameter it uses.\n\n"
+    "How params work:\n"
+    "- params[0] to params[9] are ten free constants, fitted automatically to "
+    "minimise the error. Write the shape of the function; all numeric coefficients "
+    "must come from params.\n"
+    "- A parameter can appear anywhere, including as an exponent.\n"
+    "- Each index is one independent constant. Reusing an index in two terms forces "
+    "them to share one value; use different indices for terms that should vary "
+    "independently.\n"
+    "- Only params[0] to params[9] exist.\n\n"
+    "First write a short diagnosis in plain prose, 2-4 sentences: which channel has "
+    "the largest error, what the fitted parameters suggest, and the single change "
+    "you will make.\n\n"
+    "Then give the function body in one ```python block that starts at the "
+    "beginning of a line, not indented and not inside a list. Write only executable "
+    "statements and a return: no def line, docstring, or comments.\n\n"
+    "Rules for the code:\n"
+    "- Return ONE array the same shape as a.\n"
+    "- Use np (numpy) operations only.\n"
+    "- Guard divisions and roots, e.g. np.sqrt(np.maximum(a * b, 0.0)).\n\n"
+    "Hints about the search space, not the answer:\n"
+    "- The four channels need not share a functional form.\n"
+    "- Fractional powers are worth trying, not only polynomials."
+)
+
 NOF_INTER_PROMPT_DOCSTRING = (
     'Vectorized function of arrays a, b in [0, 1] with a >= b, c in [0, 1) and '
     's in {0, 1} returning a tuple of three arrays of the same shape. Rows with s = 1 are scored by '
@@ -736,16 +785,20 @@ def run_nof(
     timeout_seconds: int = 120,
     inter: bool = False,
     quad: bool = False,
+    quad_base: str = 'fci',
+    beyond: bool = False,
     no_coupling: bool = False,
 ) -> None:
     molecules = molecules or [nof_data.DEFAULT_MOLECULE]
     if save_dir is None:
         stamp = datetime.now().strftime('%Y%m%d_%H%M%S')
-        mode = '_quad' if quad else ('_inter' if inter else '')
+        mode = ('_beyondjkl' if beyond else '_quad' if quad else
+                '_inter' if inter else '')
         save_dir = os.path.join('nof_results',
                                 f"{'+'.join(molecules)}_{basis}_{seed_set}{mode}_{stamp}")
 
-    spec_name = ('nof_spec_quad.py' if quad else
+    spec_name = ('nof_spec_beyond.py' if beyond else
+                 'nof_spec_quad.py' if quad else
                  'nof_spec_inter.py' if inter else
                  'nof_spec_ab.py' if no_coupling else 'nof_spec.py')
     spec_path = os.path.join(os.path.dirname(__file__), spec_name)
@@ -756,7 +809,8 @@ def run_nof(
         molecule=molecule, basis=basis, r_range=r_range, n_geom=n_geom,
         rmin=rmin, rmax=rmax, live_tol=live_tol, method=method,
         doci_orbitals=doci_orbitals, use_mom=use_mom,
-        calc_dir=calc_dir, inter=inter, quad=quad) for molecule in molecules]
+        calc_dir=calc_dir, inter=inter, quad=quad,
+        quad_base=quad_base, beyond=beyond) for molecule in molecules]
     data = nof_data.stack_systems(systems)
     inputs = [(data,)]
     config = config_lib.Config()
@@ -782,6 +836,8 @@ def run_nof(
                 'scales': s['scales'] if quad else s['scales'].tolist(),
                 'inter': inter,
                 'quad': quad,
+                'beyond': beyond,
+                'quad_base': quad_base,
                 'no_coupling': no_coupling,
             } for s in systems]}, f, indent=2)
 
@@ -809,10 +865,12 @@ def run_nof(
         save_dir=save_dir,
         timeout_seconds=timeout_seconds,
         seeds=NOF_SEED_SETS[seed_set],
-        prompt_docstring=(NOF_QUAD_PROMPT_DOCSTRING if quad else
+        prompt_docstring=(NOF_BEYOND_PROMPT_DOCSTRING if beyond else
+                          NOF_QUAD_PROMPT_DOCSTRING if quad else
                           NOF_INTER_PROMPT_DOCSTRING if inter else
                           NOF_AB_PROMPT_DOCSTRING if no_coupling else NOF_PROMPT_DOCSTRING),
-        system_prompt=(NOF_QUAD_SYSTEM_PROMPT if quad else
+        system_prompt=(NOF_BEYOND_SYSTEM_PROMPT if beyond else
+                       NOF_QUAD_SYSTEM_PROMPT if quad else
                        NOF_INTER_SYSTEM_PROMPT if inter else
                        NOF_AB_SYSTEM_PROMPT if no_coupling else NOF_SYSTEM_PROMPT),
     )
@@ -922,6 +980,15 @@ def cli() -> None:
     parser.add_argument('--nof-no-coupling', action='store_true',
                         help='drop the third input: the functional becomes a function of '
                              'the two occupations alone')
+    parser.add_argument('--nof-beyond', action='store_true',
+                        help='one joint search over J, K, L and the four-index '
+                             'elements, scored on the fully reconstructed energy')
+    parser.add_argument('--nof-quad-base', default='fci',
+                        help="baseline the four-index law is added to: 'fci' keeps every "
+                             "other 2-RDM element at its reference value, 'pnof5' builds "
+                             'them from the mean field and the PNOF5 J/K/L, and a run '
+                             'directory uses that run\'s discovered J/K/L law, so that '
+                             'the energy is a full prediction')
     parser.add_argument('--nof-method', choices=['fci', 'doci'], default='fci',
                         help='reference wavefunction for the 2-RDM scan; doci is '
                              'seniority zero, for which the J/K/L ansatz is exact')
@@ -998,6 +1065,8 @@ def cli() -> None:
             timeout_seconds=args.timeout,
             inter=args.nof_inter,
             quad=args.nof_quad,
+            beyond=args.nof_beyond,
+            quad_base=args.nof_quad_base,
             no_coupling=args.nof_no_coupling,
         )
         return

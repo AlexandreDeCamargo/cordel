@@ -37,6 +37,15 @@ def _compile(func_str):
     return namespace[func_str.split('def ', 1)[1].split('(', 1)[0].strip()]
 
 
+def _snap_params(params, tol=5e-3, max_denominator=4):
+    from fractions import Fraction
+    out = []
+    for v in params:
+        f = float(Fraction(float(v)).limit_denominator(max_denominator))
+        out.append(f if abs(f - float(v)) <= tol * max(abs(float(v)), 1.0) else float(v))
+    return out
+
+
 def _predict(func_str, params, features, live):
     law = _compile(func_str)
     inputs = [features[:, k] for k in range(law.__code__.co_argcount - 1)]
@@ -105,6 +114,9 @@ def _plot_energy(r_values, e_fci, e_best, e_start, e_limit, label, path, ref='FC
         top.plot(r_values, e_limit, ':', color='black', lw=1.5, label=limit_label)
     top.plot(r_values, e_best, '-', color=RED, lw=2, label='discovered functional')
     top.plot(r_values, e_fci, 'o', mfc='none', mec='black', ms=5, mew=1, label=ref)
+    lo, hi = float(np.min(e_fci)), float(np.max(e_fci))
+    pad = 0.25 * (hi - lo) if hi > lo else 0.1
+    top.set_ylim(lo - pad, hi + pad)
     top.set_ylabel('E (Ha)')
     top.legend(fontsize=9, loc='best')
     top.grid(True, alpha=0.2)
@@ -235,11 +247,56 @@ def plot_run(run_dir):
     label = f"{'+'.join(s['molecule'] for s in systems)}/{systems[0]['basis']}"
     paths = [_plot_trajectory(rows, label, os.path.join(run_dir, 'search_trajectory.png'))]
     best, start = max(rows, key=lambda r: r['score']), rows[0]
+    snapped = _snap_params(best['params_opt'])
+    if snapped != list(map(float, best['params_opt'])):
+        print('  cleaned constants: %s  ->  %s'
+              % ([round(float(v), 6) for v in best['params_opt']], snapped))
+        best = dict(best, params_opt=snapped)
     for s in systems:
         out_dir = run_dir if len(systems) == 1 else os.path.join(run_dir, s['molecule'])
-        plot = _plot_quad_system if s.get('quad') else _plot_system
+        plot = (_plot_beyond_system if s.get('beyond') else
+                _plot_quad_system if s.get('quad') else _plot_system)
         paths.extend(plot(s, best, start, out_dir))
     return paths
+
+
+def _plot_beyond_system(st, best, start, out_dir):
+    label = f"{st['molecule']}/{st['basis']}"
+    ref = st.get('method', 'fci').upper()
+    if st.get('calc_dir'):
+        n_data, rdm2, r_values, e_fci, ints = _stored_scan(st)
+    else:
+        n_data, rdm2, r_values, e_fci, ints = _runtime_scan(st)
+    pairs = nof_data._mi_pairing(n_data, nof_data._load_scan(st['calc_dir'])[2]) \
+        if st.get('calc_dir') else st['pairs']
+    feats, targets, weight, fam, geo = nof_data._beyond_rows(n_data, rdm2, pairs, ints)
+    e_base = nof_data.energies(ints, n_data, nof_data.functional_rdm2(
+        n_data, np.zeros((0, 3)), np.zeros(0, dtype=int), np.zeros(0)))
+
+    def law(rec):
+        f = _compile(rec['func_str'])
+        with np.errstate(all='ignore'):
+            out = f(*[feats[:, k] for k in range(feats.shape[1])],
+                    np.asarray(rec['params_opt'], dtype=np.float64))
+        v = np.asarray(out, dtype=np.float64) * np.ones(len(feats))
+        return np.where(np.isfinite(v), v, 0.0)
+
+    def energy(pred, mask=None):
+        w = weight if mask is None else weight * mask
+        return e_base + np.bincount(geo, weights=pred * w, minlength=len(e_fci))
+
+    pb, ps = law(best), law(start)
+    e_full, e_jkl = energy(pb), energy(pb, (fam < 3).astype(float))
+    e_start = energy(ps)
+    print('  %s max |E - E_%s|: J/K/L channels only %.2e mHa, all four channels %.2e mHa'
+          % (label, ref, np.abs(e_jkl - e_fci).max() * 1e3,
+             np.abs(e_full - e_fci).max() * 1e3))
+    exact = e_base + np.bincount(geo, weights=targets * weight, minlength=len(e_fci))
+    print('  %s floor with every channel exact: %.2e mHa'
+          % (label, np.abs(exact - e_fci).max() * 1e3))
+    return [_plot_energy(r_values, e_fci, e_full, e_start, e_jkl, label,
+                         os.path.join(out_dir, 'energy_vs_R.png'), ref=ref,
+                         limit_label='J/K/L channels only')]
 
 
 def _plot_system(st, best, start, out_dir):
