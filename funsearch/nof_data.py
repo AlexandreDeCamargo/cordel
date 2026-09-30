@@ -570,6 +570,7 @@ def precompute_nof_reference(
         **extra,
         'features': features,
         'anchors': anchors,
+        'n_data': n_data,
         'targets': targets,
         'scales': scales,
         'pair_ids': pair_ids,
@@ -592,6 +593,8 @@ def stack_systems(systems):
         'targets': np.vstack([s['targets'] for s in systems]),
         'system': np.concatenate([np.full(len(s['features']), i) for i, s in enumerate(systems)]),
         'scales': np.array([s['scales'] for s in systems]),
+        'nrep': [{'n_data': s['n_data'], 'pair_ids': s['pair_ids'],
+                  'ls_sign': s['ls_sign']} for s in systems],
     }
     if systems[0].get('beyond'):
         if len(systems) > 1:

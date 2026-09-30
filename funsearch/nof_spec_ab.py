@@ -23,6 +23,35 @@ def _bound_residual(pred, a, b):
     return float(np.mean(v1 ** 2 + v2 ** 2))
 
 
+def _nrep(pred, masks, nrep):
+    trace_err, lam = 0.0, 0.0
+    for m, info in zip(masks, nrep):
+        n_data = np.asarray(info['n_data'], dtype=np.float64)
+        pair_ids = np.asarray(info['pair_ids'], dtype=np.int64)
+        ls = np.asarray(info['ls_sign'], dtype=np.float64)
+        ngeo, norb = n_data.shape
+        n = n_data / 2.0
+        sub = pred[m]
+        base_tr = (n_data.sum(1) ** 2 - 0.5 * (n_data ** 2).sum(1)
+                   + (2.0 * n * (1.0 - n)).sum(1))
+        lmat = np.zeros((ngeo, norb, norb))
+        i = np.arange(norb)
+        lmat[:, i, i] = 0.5 * n_data ** 2 + 2.0 * n * (1.0 - n)
+        tr = base_tr.copy()
+        for k in range(len(pair_ids) // ngeo):
+            p_, q_ = divmod(int(pair_ids[k * ngeo]), norb)
+            sl = slice(k * ngeo, (k + 1) * ngeo)
+            tr += 4.0 * sub[sl, 0]
+            dl = 2.0 * sub[sl, 2] * ls[sl]
+            lmat[:, p_, q_] += dl
+            lmat[:, q_, p_] += dl
+        nelec = float(np.round(n_data[0].sum()))
+        trace_err += float(np.mean(np.abs(tr - nelec * (nelec - 1.0))))
+        w = np.linalg.eigvalsh(0.5 * (lmat + np.transpose(lmat, (0, 2, 1))) / 2.0)
+        lam += float(np.mean(np.maximum(-w.min(axis=1), 0.0)))
+    return trace_err / len(masks), lam / len(masks)
+
+
 def _errors(pred, targets, scales, masks):
     return np.array([np.mean(np.abs(pred[m] - targets[m]), axis=0) / s
                      for m, s in zip(masks, scales)])
@@ -50,6 +79,8 @@ def evaluate(g_func, data: dict) -> tuple:
 
     params_init = np.array([1.0, 0.0, 0.0, 0.0, 0.0])
     penalty_w = 10.0
+    trace_w = 0.0
+    lam_w = 10.0
     n_restarts = 16
     powell = {'maxiter': 4000, 'xtol': 1e-8, 'ftol': 1e-8}
 
@@ -58,6 +89,7 @@ def evaluate(g_func, data: dict) -> tuple:
     scales = np.asarray(data['scales'], dtype=np.float64)
     system = np.asarray(data['system'])
     masks = [system == s for s in range(len(scales))]
+    nrep = data.get('nrep')
     a, b = feats[:, 0], feats[:, 1]
 
     rng = np.random.default_rng(0)
@@ -86,7 +118,8 @@ def evaluate(g_func, data: dict) -> tuple:
     per_block = _errors(pred, targets, scales, masks)
     err = float(np.mean(per_block))
     viol = _violation(pred, a, b, masks)
-    score = -(err + penalty_w * viol)
+    tr_err, lam = (_nrep(pred, masks, nrep) if nrep else (0.0, 0.0))
+    score = -(err + penalty_w * viol + trace_w * tr_err + lam_w * lam)
     used = _used_params(g_func, params_opt, a, b, pred)
 
     p_str = ', '.join(f'{v:.8g}' for v in params_opt)
@@ -97,12 +130,14 @@ def evaluate(g_func, data: dict) -> tuple:
         blocks = 'output errors per dataset: ' + '  '.join(
             f'{i + 1} {row}' for i, row in enumerate(lists))
     print(f'  [result] rel_err={err:.6f}  {blocks}  '
-          f'bound_viol={viol:.4e}  score={score:.6f}  p*=[{p_str}]  iters={best.nit}')
+          f'bound_viol={viol:.4e}  trace_err={tr_err:.3e}  neg_eig={lam:.3e}  score={score:.6f}  p*=[{p_str}]  iters={best.nit}')
     fitted = ', '.join(f'{v:.4g}' if u else 'unused' for v, u in zip(params_opt, used))
     feedback = (f'score={score:.4g}  {blocks}  '
-                f'inequality penalty={viol:.2g}  fitted params=[{fitted}]')
+                f'inequality penalty={viol:.2g}  trace error={tr_err:.2g}  '
+                f'negative eigenvalue={lam:.2g}  fitted params=[{fitted}]')
     return score, {'params_opt': params_opt.tolist(), 'rel_err': err,
                    'per_block': per_block.tolist(), 'bound_viol': viol,
+                   'trace_err': tr_err, 'neg_eig': lam,
                    'feedback': feedback}
 
 

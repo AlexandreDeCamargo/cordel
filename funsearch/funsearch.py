@@ -190,6 +190,7 @@ def main(
             temperature=temperature,
             num_predict=max_tokens,
             system_prompt=system_prompt,
+            timeout=timeout_seconds,
         )
 
     samplers = [
@@ -515,50 +516,6 @@ NOF_SEEDS_MINIMAL = []
 
 NOF_SEED_SETS = {'strong': NOF_SEEDS, 'minimal': NOF_SEEDS_MINIMAL}
 
-NOF_PROMPT_DOCSTRING = (
-    'Vectorized function of arrays a, b in [0, 1] with a >= b, and c in [0, 1), '
-    'returning a tuple of three arrays of the same shape. Scored by relative error against three hidden '
-    'targets plus an inequality penalty; params[0..4] are fitted automatically. '
-    'All three targets vanish as a*b goes to zero. Fractional powers are worth '
-    'trying. Guard divisions and roots (e.g. np.sqrt(np.maximum(a * b, 0.0))).'
-)
-
-NOF_SYSTEM_PROMPT = (
-    "You will be shown Python code ending with an incomplete function that maps "
-    "three numpy arrays (a, b, c) and a parameter vector params to a tuple of "
-    "three output arrays. Each earlier version has a docstring with its results: "
-    "the score (higher is better, 0 is perfect), the relative error of each of "
-    "the three outputs, an inequality penalty, and the fitted value of every "
-    "parameter it uses. When the rows come from several datasets the errors are "
-    "listed per dataset, and one set of params must fit every dataset at once.\n\n"
-    "How params work:\n"
-    "- params[0] to params[4] are five free constants, fitted automatically to "
-    "minimise the error. Write the shape of the function; all numeric "
-    "coefficients must come from params.\n"
-    "- A parameter can appear anywhere, including as an exponent, e.g. "
-    "a ** params[2].\n"
-    "- Each index is one independent constant. Reusing an index in two terms "
-    "forces them to share one value; use different indices for terms that "
-    "should vary independently.\n"
-    "- Only params[0] to params[4] exist.\n\n"
-    "First write a short diagnosis in plain prose, 2-4 sentences: which output "
-    "has the largest error, what the fitted parameters of the earlier versions "
-    "suggest (for example, a parameter fitted to about zero marks a term that "
-    "does nothing), and the single change you will make.\n\n"
-    "Then give the function body in one ```python block that starts at the "
-    "beginning of a line, not indented and not inside a list. Write only "
-    "executable statements and a return: no def line, docstring, or comments.\n\n"
-    "Rules for the code:\n"
-    "- a and b are arrays in [0, 1] with a >= b on every row, and c is an array "
-    "in [0, 1); return a tuple of exactly three arrays, each the same shape as "
-    "a.\n"
-    "- Use np (numpy) operations only.\n"
-    "- Guard divisions and roots, e.g. np.sqrt(np.maximum(a * b, 0.0)).\n\n"
-    "Hints about the search space, not the answer:\n"
-    "- All three targets vanish as a*b goes to zero.\n"
-    "- Fractional powers are worth trying, not only polynomials."
-)
-
 NOF_AB_PROMPT_DOCSTRING = (
     'Vectorized function of arrays a, b in [0, 1] with a >= b, returning a tuple '
     'of three arrays of the same shape. Scored by relative error against three '
@@ -608,7 +565,7 @@ NOF_BEYOND_PROMPT_DOCSTRING = (
     'four indicator arrays tJ, tK, tL, tQ that are 1 on the rows of one channel and '
     '0 elsewhere. Return ONE array of the same shape. Scored by the relative error '
     'of each channel plus the error of a hidden linear total over all rows of a '
-    'sample; params[0..9] are fitted automatically. On tJ, tK and tL rows only a and '
+    'sample; params[0..15] are fitted automatically. On tJ, tK and tL rows only a and '
     'b are set and the targets vanish as a*b goes to zero; on tQ rows all of '
     'a, b, c, d, u, v, w are set. Fractional powers are worth trying. Guard divisions '
     'and roots (e.g. np.sqrt(np.maximum(a * b, 0.0))).'
@@ -624,19 +581,25 @@ NOF_BEYOND_SYSTEM_PROMPT = (
     "- tJ, tK, tL rows: only a and b are set, both in [0, 1] with a >= b; c, d, u, "
     "v, w are zero. These three targets vanish as a*b goes to zero.\n"
     "- tQ rows: a, b, c, d are four occupations in [0, 1] and u, v, w are real "
-    "quantities of the same row. This target vanishes as a*b*c*d goes to zero.\n\n"
+    "quantities of the same row, any of which may be NEGATIVE. This target "
+    "vanishes as a*b*c*d goes to zero.\n\n"
+    "Because u, v and w may be negative, a fractional power of them is undefined "
+    "and the whole candidate is discarded. Use them linearly, or inside "
+    "np.abs(...), or multiply them by a power of the occupations; never write "
+    "u ** params[k], np.power(v, params[k]) or np.sqrt(w).\n\n"
     "Each earlier version has a docstring with its results: the score (higher is "
     "better, 0 is perfect), the relative error of each of the four channels, the "
     "error of the total, and the fitted value of every parameter it uses.\n\n"
     "How params work:\n"
-    "- params[0] to params[9] are ten free constants, fitted automatically to "
+    "- params[0] to params[15] are sixteen free constants, fitted automatically to "
     "minimise the error. Write the shape of the function; all numeric coefficients "
     "must come from params.\n"
     "- A parameter can appear anywhere, including as an exponent.\n"
     "- Each index is one independent constant. Reusing an index in two terms forces "
     "them to share one value; use different indices for terms that should vary "
     "independently.\n"
-    "- Only params[0] to params[9] exist.\n\n"
+    "- Only params[0] to params[15] exist. Writing params[16] or beyond raises "
+    "an IndexError and the candidate is discarded.\n\n"
     "First write a short diagnosis in plain prose, 2-4 sentences: which channel has "
     "the largest error, what the fitted parameters suggest, and the single change "
     "you will make.\n\n"
@@ -652,9 +615,9 @@ NOF_BEYOND_SYSTEM_PROMPT = (
     "- Fractional powers are worth trying, not only polynomials."
 )
 
-NOF_INTER_PROMPT_DOCSTRING = (
-    'Vectorized function of arrays a, b in [0, 1] with a >= b, c in [0, 1) and '
-    's in {0, 1} returning a tuple of three arrays of the same shape. Rows with s = 1 are scored by '
+NOF_INTER_AB_PROMPT_DOCSTRING = (
+    'Vectorized function of arrays a, b in [0, 1] with a >= b and s in {0, 1} '
+    'returning a tuple of three arrays of the same shape. Rows with s = 1 are scored by '
     'relative error against three hidden targets; rows with s = 0 have no targets and '
     'count only through a hidden linear total over all rows of the same sample; both '
     'kinds count in an inequality penalty. params[0..7] are fitted automatically. The '
@@ -662,46 +625,29 @@ NOF_INTER_PROMPT_DOCSTRING = (
     'Guard divisions and roots (e.g. np.sqrt(np.maximum(a * b, 0.0))).'
 )
 
-NOF_INTER_SYSTEM_PROMPT = (
-    "You will be shown Python code ending with an incomplete function that maps "
-    "four numpy arrays (a, b, c, s) and a parameter vector params to a tuple of "
-    "three output arrays. s is 1 on some rows and 0 on the others. On rows with "
-    "s = 1 each output is compared with a hidden target. Rows with s = 0 have no "
-    "targets of their own: all rows of the same sample, both kinds, are combined "
-    "by a fixed hidden linear rule into one total, and that total is compared "
-    "with its hidden reference. Each earlier version has a docstring with its "
-    "results: the score (higher is better, 0 is perfect), the relative error of "
-    "each of the three outputs on the s = 1 rows, the relative error of the "
-    "totals, an inequality penalty, and the fitted value of every parameter it "
-    "uses. When the rows come from several datasets the errors are listed per "
-    "dataset, and one set of params must fit every dataset at once.\n\n"
-    "How params work:\n"
-    "- params[0] to params[7] are eight free constants, fitted automatically to "
-    "minimise the error. Write the shape of the function; all numeric "
-    "coefficients must come from params.\n"
-    "- A parameter can appear anywhere, including as an exponent, e.g. "
-    "a ** params[2].\n"
-    "- Each index is one independent constant. Reusing an index in two terms "
-    "forces them to share one value; use different indices for terms that "
-    "should vary independently.\n"
-    "- Only params[0] to params[7] exist.\n\n"
-    "First write a short diagnosis in plain prose, 2-4 sentences: which error is "
-    "largest, what the fitted parameters of the earlier versions suggest (for "
-    "example, a parameter fitted to about zero marks a term that does nothing), "
-    "and the single change you will make.\n\n"
-    "Then give the function body in one ```python block that starts at the "
-    "beginning of a line, not indented and not inside a list. Write only "
-    "executable statements and a return: no def line, docstring, or comments.\n\n"
-    "Rules for the code:\n"
-    "- a and b are arrays in [0, 1] with a >= b on every row, c is an array in "
-    "[0, 1) and s is an array of 0 and 1; return a tuple of exactly three arrays, "
-    "each the same shape as a.\n"
-    "- Use np (numpy) operations only; np.where(s > 0.5, x, y) selects by s.\n"
-    "- Guard divisions and roots, e.g. np.sqrt(np.maximum(a * b, 0.0)).\n\n"
-    "Hints about the search space, not the answer:\n"
-    "- The three s = 1 targets vanish as a*b goes to zero.\n"
-    "- Fractional powers are worth trying, not only polynomials."
+NOF_INTER_AB_SYSTEM_PROMPT = (
+    'You will be shown Python code ending with an incomplete function that maps three numpy arrays (a, b, s) and a parameter vector params to a tuple of three output arrays. s is 1 on some rows and 0 on the others. On rows with s = 1 each output is compared with a hidden target. Rows with s = 0 have no targets of their own: all rows of the same sample, both kinds, are combined by a fixed hidden linear rule into one total, and that total is compared with its hidden reference. Each earlier version has a docstring with its results: the score (higher is better, 0 is perfect), the relative error of each of the three outputs on the s = 1 rows, the relative error of the totals, an inequality penalty, and the fitted value of every parameter it uses. When the rows come from several datasets the errors are listed per dataset, and one set of params must fit every dataset at once.\n'
+    '\n'
+    'How params work:\n'
+    '- params[0] to params[7] are eight free constants, fitted automatically to minimise the error. Write the shape of the function; all numeric coefficients must come from params.\n'
+    '- A parameter can appear anywhere, including as an exponent, e.g. a ** params[2].\n'
+    '- Each index is one independent constant. Reusing an index in two terms forces them to share one value; use different indices for terms that should vary independently.\n'
+    '- Only params[0] to params[7] exist.\n'
+    '\n'
+    'First write a short diagnosis in plain prose, 2-4 sentences: which error is largest, what the fitted parameters of the earlier versions suggest (for example, a parameter fitted to about zero marks a term that does nothing), and the single change you will make.\n'
+    '\n'
+    'Then give the function body in one ```python block that starts at the beginning of a line, not indented and not inside a list. Write only executable statements and a return: no def line, docstring, or comments.\n'
+    '\n'
+    'Rules for the code:\n'
+    '- a and b are arrays in [0, 1] with a >= b on every row and s is an array of 0 and 1; return a tuple of exactly three arrays, each the same shape as a.\n'
+    '- Use np (numpy) operations only; np.where(s > 0.5, x, y) selects by s.\n'
+    '- Guard divisions and roots, e.g. np.sqrt(np.maximum(a * b, 0.0)).\n'
+    '\n'
+    'Hints about the search space, not the answer:\n'
+    '- The three s = 1 targets vanish as a*b goes to zero.\n'
+    '- Fractional powers are worth trying, not only polynomials.'
 )
+
 
 NOF_QUAD_PROMPT_DOCSTRING = (
     'Vectorized function of arrays a, b, c, d in [0, 1] and real arrays u, v, w '
@@ -787,7 +733,6 @@ def run_nof(
     quad: bool = False,
     quad_base: str = 'fci',
     beyond: bool = False,
-    no_coupling: bool = False,
 ) -> None:
     molecules = molecules or [nof_data.DEFAULT_MOLECULE]
     if save_dir is None:
@@ -799,8 +744,7 @@ def run_nof(
 
     spec_name = ('nof_spec_beyond.py' if beyond else
                  'nof_spec_quad.py' if quad else
-                 'nof_spec_inter.py' if inter else
-                 'nof_spec_ab.py' if no_coupling else 'nof_spec.py')
+                 'nof_spec_inter_ab.py' if inter else 'nof_spec_ab.py')
     spec_path = os.path.join(os.path.dirname(__file__), spec_name)
     with open(spec_path) as f:
         specification = f.read()
@@ -838,7 +782,6 @@ def run_nof(
                 'quad': quad,
                 'beyond': beyond,
                 'quad_base': quad_base,
-                'no_coupling': no_coupling,
             } for s in systems]}, f, indent=2)
 
     main(
@@ -867,12 +810,12 @@ def run_nof(
         seeds=NOF_SEED_SETS[seed_set],
         prompt_docstring=(NOF_BEYOND_PROMPT_DOCSTRING if beyond else
                           NOF_QUAD_PROMPT_DOCSTRING if quad else
-                          NOF_INTER_PROMPT_DOCSTRING if inter else
-                          NOF_AB_PROMPT_DOCSTRING if no_coupling else NOF_PROMPT_DOCSTRING),
+                          NOF_INTER_AB_PROMPT_DOCSTRING if inter else
+                          NOF_AB_PROMPT_DOCSTRING),
         system_prompt=(NOF_BEYOND_SYSTEM_PROMPT if beyond else
                        NOF_QUAD_SYSTEM_PROMPT if quad else
-                       NOF_INTER_SYSTEM_PROMPT if inter else
-                       NOF_AB_SYSTEM_PROMPT if no_coupling else NOF_SYSTEM_PROMPT),
+                       NOF_INTER_AB_SYSTEM_PROMPT if inter else
+                       NOF_AB_SYSTEM_PROMPT),
     )
 
     try:
@@ -977,9 +920,6 @@ def cli() -> None:
                         help='Upper bond-length bound in Angstrom (nof, default: none, all geometries)')
     parser.add_argument('--nof-live-tol', type=float, default=1e-3,
                         help='Drop rows with sqrt(n_p*n_q) below this (nof, default: 1e-3)')
-    parser.add_argument('--nof-no-coupling', action='store_true',
-                        help='drop the third input: the functional becomes a function of '
-                             'the two occupations alone')
     parser.add_argument('--nof-beyond', action='store_true',
                         help='one joint search over J, K, L and the four-index '
                              'elements, scored on the fully reconstructed energy')
@@ -1067,7 +1007,6 @@ def cli() -> None:
             quad=args.nof_quad,
             beyond=args.nof_beyond,
             quad_base=args.nof_quad_base,
-            no_coupling=args.nof_no_coupling,
         )
         return
 

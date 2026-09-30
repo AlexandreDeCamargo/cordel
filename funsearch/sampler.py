@@ -106,9 +106,11 @@ class CodeLlamaLLM(LLM):
         top_p: float = 0.95,
         num_predict: int = 256,
         system_prompt: str | None = None,
+        timeout: int = 600,
     ) -> None:
         super().__init__(samples_per_prompt)
         self._model = model
+        self._timeout = timeout
         self._chat_url = f"{host}/api/chat"
         self._temperature = temperature
         self._top_p = top_p
@@ -139,7 +141,7 @@ class CodeLlamaLLM(LLM):
             method="POST",
         )
         try:
-            with urllib.request.urlopen(req, timeout=120) as resp:
+            with urllib.request.urlopen(req, timeout=self._timeout) as resp:
                 data = json.loads(resp.read())
             raw = data.get("message", {}).get("content", "")
             print(f'\n{"-"*60}\n[LLM RAW RESPONSE]\n{"-"*60}\n{raw}\n{"-"*60}\n[END RAW]\n{"-"*60}')
