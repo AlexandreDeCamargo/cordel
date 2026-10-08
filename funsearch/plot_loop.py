@@ -7,6 +7,7 @@ import matplotlib.pyplot as plt
 from matplotlib.patches import FancyBboxPatch, FancyArrowPatch, Circle
 
 OUT = Path(__file__).resolve().parent.parent / "plots_paper"
+STEM = "funsearch_loop_v2"
 
 BG = "#FCFCFC"
 CARD = "#FFFFFF"
@@ -50,9 +51,20 @@ NEW_SRC = [
     "            p[1]*ab,",
     "            p[2]*s)",
 ]
+SAMPLES = [
+    (["def g_v2(a, b, p):", "    return (p[0]/a, ..)"], False),
+    (["def g_v2(a, b, p):", "    return (p[0]*a*b, ..)"], True),
+    (["def g_v2(a, b, p):", "    return (p[0]+b, ..)"], False),
+]
+STORED = [
+    ["def g(a, b, p):", "    return (p[0]*a, ..)"],
+    ["def g(a, b, p):", "    return (p[0]*ab, ..)"],
+    ["def g(a, b, p):", "    return (p[0]*a+b, ..)"],
+    ["def g(a, b, p):", "    return (p[0]*b**2, ..)"],
+]
 MODELS = ["gpt-oss-120b", "qwen", "deepseek-r1-70b"]
 
-CODE_FS = 5.8
+CODE_FS = 5.4
 LINE = 9.4
 LAB_FS = 9.0
 MID = 152.0
@@ -83,39 +95,44 @@ def _measure(lines, fs):
 
 
 def _geometry():
-    size = {k: (_measure(v, CODE_FS) + 16.0, (len(v) - 1) * LINE + 20.0)
+    size = {k: (_measure(v, CODE_FS) + 22.0, (len(v) - 1) * LINE + 20.0)
             for k, v in (("spec", SPEC_SRC), ("prompt", PROMPT_SRC), ("new", NEW_SRC))}
+    sw = max(_measure(src, CODE_FS) for src, _ in SAMPLES) + 22.0
+    sh = LINE + 20.0
+    dw = max(_measure(src, CODE_FS) for src in STORED) + 22.0
     g, x = {}, 5.0
-    for key, gap in (("spec", 11.0), ("prompt", 11.0)):
+    for key, gap in (("spec", 6.0), ("prompt", 6.0)):
         w, h = size[key]
         g[key] = (x + 0.5 * w, MID if key == "spec" else MID - 12.0, w, h)
         x += w + gap
-    g["llm"] = (x + 40.0, 244.0, 80.0, 54.0)
-    x += 80.0 + 22.0
-    g["cards"] = [(x + 25.0, y, 50.0, 22.0) for y in (272.0, 244.0, 216.0)]
-    x += 50.0 + 9.0
-    g["badge"] = x + 9.0
-    x += 18.0 + 12.0
+    g["llm"] = (x + 37.0, 244.0, 74.0, 54.0)
+    x += 74.0 + 12.0
+    g["cards"] = [(x + 0.5 * sw, y, sw, sh) for y in (282.0, 244.0, 206.0)]
+    x += sw + 40.0
     w, h = size["new"]
     g["new"] = (x + 0.5 * w, MID, w, h)
-    g["db"] = (250.0, 44.0, 190.0, 44.0)
+    g["stored"] = [(0.0, 0.0, dw, sh)]
+    g["db"] = (318.0, 62.0, 2.0 * dw + 30.0, 2.0 * sh + 28.0)
     return g, x + w + 6.0
 
 
-def _frame(ax, box, fill=CARD, rounding=4.0):
+def _frame(ax, box, fill=CARD, rounding=4.0, dashed=False):
     cx, cy, w, h = box
     ax.add_patch(FancyBboxPatch((cx - 0.5 * w, cy - 0.5 * h), w, h,
                                 boxstyle=f"round,pad=0,rounding_size={rounding}",
-                                facecolor=fill, edgecolor=EDGE, linewidth=1.3, zorder=3))
+                                facecolor=fill, edgecolor=EDGE,
+                                linewidth=0.8 if dashed else 1.3,
+                                linestyle=(0, (2.5, 2.0)) if dashed else "solid",
+                                zorder=3))
 
 
-def _source(ax, box, src, marks=()):
+def _source(ax, box, src, marks=(), dashed=False):
     cx, cy, w, h = box
-    _frame(ax, box)
+    _frame(ax, box, dashed=dashed)
     top = cy + 0.5 * h - 10.0
     for j, line in enumerate(src):
         if line:
-            ax.text(cx - 0.5 * w + 8.0, top - j * LINE, line, ha="left", va="center",
+            ax.text(cx - 0.5 * w + 11.0, top - j * LINE, line, ha="left", va="center",
                     fontsize=CODE_FS, family="monospace",
                     color=EDGE if line.strip() == "?" else CODE, zorder=4)
     for j0, n in marks:
@@ -157,13 +174,14 @@ def _badge(ax, cx, cy, good):
                     color="white", linewidth=1.5, solid_capstyle="round", zorder=6)
 
 
-def _database(ax, box):
+def _database(ax, box, cw, ch):
     cx, cy, w, h = box
     _frame(ax, box, fill="#F7F9FB", rounding=6.0)
-    xs = [cx - 60.0, cx, cx + 60.0]
-    for i, bx in enumerate(xs):
-        _bars(ax, (bx, cy, 50.0, 26.0), 3, 41 + i)
-    return xs, cy + 13.0
+    xs = [cx - 0.5 * cw - 5.0, cx + 0.5 * cw + 5.0]
+    ys = [cy + 0.5 * ch + 4.0, cy - 0.5 * ch - 4.0]
+    for k, src in enumerate(STORED):
+        _source(ax, (xs[k % 2], ys[k // 2], cw, ch), src, dashed=True)
+    return xs, ys[0] + 0.5 * ch
 
 
 def _arrow(ax, p0, p1, rad=0.0, color=FLOW, dashed=False):
@@ -191,9 +209,9 @@ def build():
     _source(ax, g["spec"], SPEC_SRC)
     _source(ax, g["prompt"], PROMPT_SRC, marks=((0, 2), (3, 2)))
     _source(ax, g["new"], NEW_SRC)
-    for i, box in enumerate(g["cards"]):
-        _bars(ax, box, 3, 21 + i)
-    db_x, db_top = _database(ax, g["db"])
+    for box, (src, _) in zip(g["cards"], SAMPLES):
+        _source(ax, box, src)
+    db_x, db_top = _database(ax, g["db"], g["stored"][0][2], g["stored"][0][3])
 
     lx, ly, lw, lh = g["llm"]
     _frame(ax, g["llm"], fill="#EDF2F8")
@@ -201,34 +219,33 @@ def build():
         ax.text(lx, ly + (1 - j) * 13.0, name, ha="center", va="center",
                 fontsize=7.5, family="monospace", color=INK, zorder=4)
 
-    sx, sy, sw, sh = g["spec"]
+    sx, sy, sw_, sh_ = g["spec"]
     px, py, pw, ph = g["prompt"]
-    _arrow(ax, (sx + 0.5 * sw + 4.0, MID), (px - 0.5 * pw - 4.0, MID))
+    _arrow(ax, (sx + 0.5 * sw_ + 4.0, MID), (px - 0.5 * pw - 4.0, MID - 10.0))
     _arrow(ax, (px + 0.5 * pw - 8.0, py + 0.5 * ph + 4.0), (lx - 0.5 * lw - 4.0, ly - 6.0))
-    for i, (cx, cy, w, h) in enumerate(g["cards"]):
+    good = None
+    for i, ((cx, cy, w, h), (_, ok)) in enumerate(zip(g["cards"], SAMPLES)):
         _arrow(ax, (lx + 0.5 * lw + 4.0, ly), (cx - 0.5 * w - 5.0, cy), rad=(i - 1) * 0.16)
-        _badge(ax, g["badge"], cy, i == 1)
-        _arrow(ax, (cx + 0.5 * w + 3.0, cy), (g["badge"] - 11.0, cy))
+        bx, by = cx + 0.5 * w + 11.0, cy
+        _badge(ax, bx, by, ok)
+        if ok:
+            good = (bx, by)
 
-    dx, dy, dw, dh = g["db"]
+    dx, dy, dw_, dh_ = g["db"]
     nx, ny, nw, nh = g["new"]
-    bx, by = g["badge"], g["cards"][1][1]
-    _arrow(ax, (bx - 6.0, by - 10.0), (dx + 0.5 * dw - 40.0, dy + 0.5 * dh + 5.0), rad=0.28)
-    _arrow(ax, (bx + 6.0, by - 10.0), (nx - 0.5 * nw - 4.0, ny + 14.0), rad=-0.20)
-    for j, (sxx, tgt) in enumerate(zip(db_x[:2],
-                                       (px - 0.5 * pw + 48.0, px + 0.5 * pw - 8.0))):
-        _arrow(ax, (sxx, db_top + 1.0), (tgt, py - 0.5 * ph - 4.0),
-               rad=-0.16 - 0.06 * j, color=DASH, dashed=True)
-    ax.text(db_x[0] - 18.0, db_top + 12.0, "v0", ha="right", va="center",
-            fontsize=7.5, color=INK, zorder=6)
-    ax.text(db_x[1] + 14.0, db_top + 14.0, "v1", ha="left", va="center",
-            fontsize=7.5, color=INK, zorder=6)
+    _arrow(ax, (good[0] - 8.0, good[1] - 10.0),
+           (dx + 0.5 * dw_ - 30.0, dy + 0.5 * dh_ + 5.0), rad=-0.30)
+    _arrow(ax, (good[0] + 6.0, good[1] - 10.0), (nx - 0.5 * nw - 4.0, ny + 14.0), rad=-0.20)
+    for j, sxx in enumerate(db_x):
+        _arrow(ax, (sxx, db_top + 4.0),
+               (px - 0.5 * pw + 26.0 + 46.0 * j, py - 0.5 * ph - 4.0),
+               rad=-0.12, color=DASH, dashed=True)
 
-    _label(ax, sx, sy + 0.5 * sh + 6.0, "specification")
-    _label(ax, px, py - 0.5 * ph - 6.0, "prompt", False)
+    _label(ax, sx, sy + 0.5 * sh_ + 6.0, "specification")
+    _label(ax, px, py + 0.5 * ph + 6.0, "prompt")
     _label(ax, lx, ly + 0.5 * lh + 6.0, "LLM")
     _label(ax, nx, ny + 0.5 * nh + 6.0, "new program")
-    _label(ax, dx, dy - 0.5 * dh - 6.0, "programs database", False)
+    _label(ax, dx, dy - 0.5 * dh_ - 6.0, "programs database", False)
 
     for artist in ax.get_children():
         artist.set_clip_on(False)
@@ -239,10 +256,10 @@ def build():
 if __name__ == "__main__":
     OUT.mkdir(parents=True, exist_ok=True)
     fig, width = build()
-    path = OUT / "funsearch_loop.png"
+    path = OUT / f"{STEM}.png"
     fig.savefig(path, dpi=600)
     fig.savefig(path.with_suffix(".svg"))
     plt.rcParams["svg.fonttype"] = "path"
-    fig.savefig(OUT / "funsearch_loop_outlined.svg")
+    fig.savefig(OUT / f"{STEM}_outlined.svg")
     plt.close(fig)
     print(f"{path.name}: {width / 72.0 * 25.4:.0f} mm wide")

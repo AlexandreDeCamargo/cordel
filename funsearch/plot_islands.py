@@ -9,8 +9,9 @@ from matplotlib.patches import Polygon, FancyArrowPatch
 
 OUT = Path(__file__).resolve().parent.parent / "plots_paper"
 
-BG = "#FCFCFF"
+BG = "#FFFFFF"
 INK = "#1D4E6B"
+EXPR = "#222222"
 FLOW = "#1F62B8"
 RESET = "#E8871A"
 
@@ -22,7 +23,7 @@ PALETTE = [
 ]
 
 POOLS = [
-    [r"$n_p n_q$", r"$n_p + n_q$", r"$-2\,n_p n_q$", r"$n_p^2 n_q$", r"$n_p^3$"],
+    [r"$n_p n_q$", r"$n_p + n_q$", r"$-2n_pn_q$", r"$n_p^2 n_q$", r"$n_p^3$"],
     [r"$\sqrt{n_p}$", r"$n_p n_q$", r"$n_q\sqrt{n_p}$", r"$n_p^2$", r"$n_p^{3/2}$"],
     [r"$n_p - n_q$", r"$\sqrt{n_q}$", r"$n_p n_q^2$", r"$n_q^2$", r"$n_q^3$"],
     [r"$n_p^2$", r"$n_q/n_p$", r"$n_p^2 n_q$", r"$\sqrt{n_p n_q}$", r"$n_q^{3/2}$"],
@@ -37,8 +38,14 @@ MIG = {
     4: [(0, 3, 0.18), (1, 2, -0.18)],
 }
 
+CFG_TWO = dict(panels=2, reset_panel=1, reset_keeps=1,
+               reset_label=False, arrow_k=1.45, gap_k=1.5,
+               islands=3, per_island=2, seed_panel=False, title=False,
+               fs=10.6, cap_fs=9.9, title_fs=10.5, r=29.0, hpad=6.0,
+               vsep=2.25, fig_w=0.0)
+CFG_TWO_BARE = dict(CFG_TWO, flow_caption=False, gap_k=1.25, arrow_k=0.95)
 CFG = dict(panels=3, islands=3, per_island=2, seed_panel=False, title=False,
-           fs=9.0, cap_fs=8.5, title_fs=10.5, r=29.0, hpad=8.0,
+           fs=10.6, cap_fs=9.9, title_fs=10.5, r=29.0, hpad=6.0,
            vsep=2.25, fig_w=0.0)
 
 
@@ -57,15 +64,16 @@ def _geom(cfg):
     same = [abs(fx[a][0] - fx[b][0]) for a in range(n_i) for b in range(n_i)
             if a != b and fx[a][1] == fx[b][1]]
     panel_w = (2.0 * r + cfg["hpad"]) / min(same)
-    gap = 2.1 * r
-    pad, tail = 5.0, 0.6 * r
+    gap = cfg.get("gap_k", 0.9) * r
+    pad, tail = 3.0, 0.30 * r
     need = 2.0 * pad + n_p * panel_w + (n_p - 1) * gap + tail
     fig_w = max(cfg["fig_w"], need / 72.0)
     width = fig_w * 72.0
     x0 = 0.5 * (width - (need - 2.0 * pad)) - pad
     xs = [x0 + pad + k * (panel_w + gap) for k in range(n_p)]
 
-    bot_y = 4.0 + 1.6 * cfg["cap_fs"] + 10.0 + r
+    band = (1.6 * cfg["cap_fs"] + 10.0) if cfg.get("reset_label", True) else 0.0
+    bot_y = 4.0 + band + r
     top_y = bot_y + cfg["vsep"] * r
     stag = max(d for _, _, d in fx) * r
     height = top_y + stag + r + (1.8 * cfg["title_fs"] if cfg["title"] else 8.0)
@@ -90,7 +98,7 @@ def _blob(cx, cy, r, rng, n=280):
 
 
 def _off(cfg, p, n_pool, k):
-    steps = p - (1 if p >= cfg["panels"] - 2 else 0)
+    steps = p - (1 if p >= cfg.get("reset_panel", cfg["panels"] - 2) else 0)
     if cfg["seed_panel"]:
         steps = max(0, steps - 1)
     return min(steps, n_pool - k)
@@ -99,7 +107,7 @@ def _off(cfg, p, n_pool, k):
 def _plan(cfg):
     n_p, n_i, k = cfg["panels"], cfg["islands"], cfg["per_island"]
     landed = {d: s for s, d, _ in MIG[n_i]}
-    rp = n_p - 2
+    rp = cfg.get("reset_panel", n_p - 2)
     mig = {d: (POOLS[s][_off(cfg, rp, len(POOLS[s]), k)], s)
            for d, s in landed.items()}
     out = {}
@@ -110,7 +118,9 @@ def _plan(cfg):
             if p == 0 and cfg["seed_panel"]:
                 out[(p, i)] = [(pool[0], i)]
             elif p == rp and i in landed:
-                out[(p, i)] = [mig[i]]
+                keep = cfg.get("reset_keeps", 0)
+                out[(p, i)] = ([mig[i]]
+                               + [(e, i) for e in pool[off + 1:off + 1 + keep]])
             elif p > rp and i in landed:
                 out[(p, i)] = [mig[i]] + [(e, i) for e in pool[off:off + k - 1]]
             else:
@@ -129,7 +139,7 @@ def _island(ax, cfg, g, panel, island, entries, bullets):
             zip(entries, _rows(len(entries), 1.75 * fs))):
         col = PALETTE[owner][1]
         t = ax.text(cx + 0.55 * fs, cy + dy, label, ha="center", va="center",
-                    fontsize=fs, color=col, zorder=4)
+                    fontsize=fs, color=EXPR, zorder=4)
         bullets.append((t, col if k == 0 else _mix(col, face, 0.45)))
 
 
@@ -146,8 +156,8 @@ def _dots(fig, ax, cfg, bullets):
 
 def _flow(ax, cfg, g, x0, x1, caption=None):
     ax.add_patch(FancyArrowPatch((x0, g["mid"]), (x1, g["mid"]), arrowstyle="-|>",
-                                 mutation_scale=1.9 * cfg["cap_fs"],
-                                 linewidth=0.22 * cfg["cap_fs"],
+                                 mutation_scale=1.9 * cfg["cap_fs"] * cfg.get("arrow_k", 1.0),
+                                 linewidth=0.22 * cfg["cap_fs"] * cfg.get("arrow_k", 1.0),
                                  color=FLOW, zorder=5))
     if caption is not None:
         ax.text(0.5 * (x0 + x1), g["mid"] - 0.68 * cfg["r"], caption,
@@ -186,18 +196,21 @@ def build(cfg):
         for i in range(cfg["islands"]):
             _island(ax, cfg, g, p, i, plan[(p, i)], bullets)
 
-    rp = cfg["panels"] - 2
+    rp = cfg.get("reset_panel", cfg["panels"] - 2)
     inset = 0.16 * g["gap"]
     for k in range(cfg["panels"] - 1):
         x0 = g["xs"][k] + g["panel_w"] + inset
         x1 = g["xs"][k + 1] - inset
-        bare = cfg["panels"] >= 4 and k == rp - 1
+        bare = (cfg["panels"] >= 4 and k == rp - 1) \
+            or not cfg.get("flow_caption", True)
         _flow(ax, cfg, g, x0, x1, None if bare else "evolve\nseparately")
 
     for src, dst, rad in MIG[cfg["islands"]]:
         _migrate(ax, cfg, g, rp, src, dst, rad)
-    ax.text(g["xs"][rp] + 0.5 * g["panel_w"], 4.0, "reset islands",
-            ha="center", va="bottom", fontsize=cfg["cap_fs"], color=RESET, zorder=5)
+    if cfg.get("reset_label", True):
+        ax.text(g["xs"][rp] + 0.5 * g["panel_w"], 4.0, "reset islands",
+                ha="center", va="bottom", fontsize=cfg["cap_fs"] * 1.3,
+                color=RESET, zorder=5)
 
     ax.text(g["tail_x"], g["mid"], r"$\cdots$", ha="center", va="center",
             fontsize=1.5 * cfg["cap_fs"], color=INK)
@@ -217,5 +230,14 @@ if __name__ == "__main__":
     fig, g = build(CFG)
     path = OUT / "islands.png"
     fig.savefig(path, dpi=600)
+    fig.savefig(path.with_name("islands_transparent.png"), dpi=600,
+                transparent=True)
     plt.close(fig)
     print(f"{path.name}: {g['fig_w'] * 25.4:.0f} mm wide, entries {CFG['fs']} pt")
+    for cfg, stem in ((CFG_TWO, "islands_two"), (CFG_TWO_BARE, "islands_two_bare")):
+        fig, g = build(cfg)
+        q = OUT / f"{stem}.png"
+        fig.savefig(q, dpi=600)
+        fig.savefig(q.with_name(f"{stem}_transparent.png"), dpi=600, transparent=True)
+        plt.close(fig)
+        print(f"{q.name}: {g['fig_w'] * 25.4:.0f} mm wide")

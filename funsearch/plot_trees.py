@@ -4,36 +4,38 @@ import numpy as np
 import matplotlib
 matplotlib.use("Agg")
 import matplotlib.pyplot as plt
-from matplotlib.patches import Circle
+from matplotlib.patches import Circle, Polygon, FancyArrowPatch
 
 OUT = Path(__file__).resolve().parent.parent / "plots_paper"
 
-BG = "#FCFCFC"
+BG = "#FFFFFF"
 NODE_FILL = "#DFEAF5"
 NODE_EDGE = "#2A6D9E"
 GLYPH = "#3A3F42"
 LINK = "#8A9099"
-EQ = "#1C6090"
+EQ = "#222222"
+ISLANDS = [("#F1B9B5", "#A8244E"), ("#E8CEA6", "#A6761D"),
+           ("#C5D8C6", "#2F6E5A"), ("#B5D8E8", "#1F5B8A")]
 
 MUL = r"$\times$"
 ROOT = "\u221a"
 PRODUCT = (MUL, [(r"$n_p$", []), (r"$n_q$", [])])
 
 TREES = [
-    (r"$\Delta^{J}_{pq} = -2\,n_p n_q$", (MUL, [(r"$c$", []), PRODUCT])),
-    (r"$\Delta^{K}_{pq} = n_p n_q$", PRODUCT),
-    (r"$\Delta^{L}_{pq} = \sqrt{n_p n_q}$", (ROOT, [PRODUCT])),
+    (r"$f_J = -2\,n_p n_q$", (MUL, [(r"$c$", []), PRODUCT])),
+    (r"$f_K = n_p n_q$", PRODUCT),
+    (r"$f_L = \sqrt{n_p n_q}$", (ROOT, [PRODUCT])),
 ]
 
-FS = 9.0
-EQ_FS = 10.0
-RN = 12.0
+FS = 11.5
+EQ_FS = 12.5
+RN = 15.0
 SQRT_SCALE = 1.25
 SQRT_DROP = 0.02
-DX = 3.2 * RN
+DX = 2.9 * RN
 DY = 3.0 * RN
-COL_PAD = 20.0
-COL_GAP = 26.0
+COL_PAD = 5.0
+COL_GAP = 14.0
 
 
 def _layout(node, slot, nodes, links):
@@ -76,7 +78,26 @@ def _measure(strings, fs):
     return out
 
 
-def build():
+def _blob(cx, cy, r, rng, n=200):
+    th = np.linspace(0.0, 2.0 * np.pi, n, endpoint=False)
+    rad = np.ones_like(th)
+    for k in (3, 4, 5):
+        rad += rng.uniform(0.05, 0.11) * np.cos(k * th + rng.uniform(0.0, 2.0 * np.pi))
+    rad *= r / rad.mean()
+    return np.column_stack([cx + rad * np.cos(th), cy + rad * np.sin(th)])
+
+
+def _island(ax, cx, cy, r, k):
+    face, edge = ISLANDS[k % len(ISLANDS)]
+    rng = np.random.default_rng(20 + k)
+    ax.add_patch(Polygon(_blob(cx, cy, r, rng), closed=True, facecolor=face,
+                         edgecolor=edge, linewidth=0.9, zorder=2))
+    for dx, dy in ((-0.32, 0.24), (0.26, -0.18)):
+        ax.plot(cx + dx * r, cy + dy * r, "o", markersize=0.19 * r,
+                color=edge, markeredgewidth=0.0, zorder=3)
+
+
+def build(note=False):
     plt.rcParams.update({
         "font.family": "serif",
         "font.serif": ["CMU Serif", "DejaVu Serif"],
@@ -93,7 +114,7 @@ def build():
     depth = max(d for *_, d in laid)
 
     y_leaf = 22.0 + 2.6 * EQ_FS + RN
-    height = y_leaf + depth * DY + RN + 20.0
+    height = y_leaf + depth * DY + RN + (0.80 * DY if note else 20.0)
 
     fig, ax = plt.subplots(figsize=(width / 72.0, height / 72.0))
     ax.set_xlim(0.0, width)
@@ -102,17 +123,18 @@ def build():
     ax.axis("off")
 
     left = COL_PAD
-    for k, (eq, nodes, links, _, _) in enumerate(laid):
+    for k, (eq, nodes, links, _, dep) in enumerate(laid):
+        yl = y_leaf
         cx = left + 0.5 * cols[k]
         left += cols[k] + COL_GAP
         for x0, h0, x1, h1 in links:
-            ax.plot([cx + x0, cx + x1], [y_leaf + h0 * DY, y_leaf + h1 * DY],
+            ax.plot([cx + x0, cx + x1], [yl + h0 * DY, yl + h1 * DY],
                     "-", color=LINK, linewidth=0.9, zorder=1)
         for label, x, h in nodes:
-            ax.add_patch(Circle((cx + x, y_leaf + h * DY), RN, facecolor=NODE_FILL,
+            ax.add_patch(Circle((cx + x, yl + h * DY), RN, facecolor=NODE_FILL,
                                 edgecolor=NODE_EDGE, linewidth=1.1, zorder=2))
             big = label == ROOT
-            ax.text(cx + x, y_leaf + h * DY - (SQRT_DROP * RN if big else 0.0), label,
+            ax.text(cx + x, yl + h * DY - (SQRT_DROP * RN if big else 0.0), label,
                     ha="center", va="center", fontsize=FS * (SQRT_SCALE if big else 1.0),
                     color=GLYPH, zorder=3)
         ax.text(cx, 22.0, eq, ha="center", va="bottom", fontsize=EQ_FS,
@@ -124,8 +146,11 @@ def build():
 
 if __name__ == "__main__":
     OUT.mkdir(parents=True, exist_ok=True)
-    fig, width = build()
-    path = OUT / "jkl_trees.png"
-    fig.savefig(path, dpi=600)
-    plt.close(fig)
-    print(f"{path.name}: {width / 72.0 * 25.4:.0f} mm wide")
+    for note, stem in ((False, "jkl_trees"), (True, "jkl_trees_tall")):
+        fig, width = build(note)
+        path = OUT / f"{stem}.png"
+        fig.savefig(path, dpi=1200)
+        fig.savefig(path.with_name(f"{stem}_transparent.png"), dpi=1200,
+                    transparent=True)
+        plt.close(fig)
+        print(f"{path.name}: {width / 72.0 * 25.4:.0f} mm wide")
