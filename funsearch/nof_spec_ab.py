@@ -42,7 +42,7 @@ def _rdm2(n_data, pred, pair_ids, ls, geo, norb):
 
 
 def _nrep(g_func, params, nrep):
-    trace_err, lam = 0.0, 0.0
+    trace_err, lam, bad = 0.0, 0.0, False
     for info in nrep:
         n_data = np.asarray(info['n_data'], dtype=np.float64)
         feats = np.asarray(info['features'], dtype=np.float64)
@@ -56,19 +56,22 @@ def _nrep(g_func, params, nrep):
             sub = np.column_stack([np.asarray(v, dtype=np.float64)
                                    * np.ones(len(feats)) for v in out])
         except Exception:
-            return np.inf, np.inf
+            return np.inf, np.inf, True
         ok = np.all(np.isfinite(sub), axis=1)
         nelec = float(np.round(n_data[0].sum()))
         target = nelec * (nelec - 1.0)
-        te, lm = 0.0, 0.0
+        tol = 1e-3 * float(info.get('sdp_floor', 0.0))
+        te, lm, worst = 0.0, 0.0, -np.inf
         for g2 in _rdm2(n_data, sub[ok], pair_ids[ok], ls[ok], geo[ok], norb):
             te += (float(np.einsum('ppqq->', g2)) - target) ** 2
             m = g2.transpose(0, 2, 1, 3).reshape(norb * norb, norb * norb)
             w = float(np.linalg.eigvalsh(0.5 * (m + m.T)).min())
             lm += max(0.0, -w)
+            worst = max(worst, -w)
+        bad = bad or worst > tol
         trace_err += te / ngeo
         lam += lm / ngeo
-    return trace_err / len(nrep), lam / len(nrep)
+    return trace_err / len(nrep), lam / len(nrep), bad
 
 
 def _errors(pred, targets, scales, masks):
@@ -146,8 +149,10 @@ def evaluate(g_func, data: dict) -> tuple:
     per_block = _errors(pred, targets, scales, masks)
     err = _total_error(pred, targets, scales, masks)
     viol = _violation(pred, a, b, masks)
-    tr_err, lam = (_nrep(g_func, params_opt, nrep) if nrep else (0.0, 0.0))
+    tr_err, lam, bad = (_nrep(g_func, params_opt, nrep) if nrep else (0.0, 0.0, False))
     score = -(err + penalty_w * viol + trace_w * tr_err + lam_w * lam)
+    if bad:
+        score = -np.inf
     used = _used_params(g_func, params_opt, a, b, pred)
 
     p_str = ', '.join(f'{v:.8g}' for v in params_opt)
@@ -162,7 +167,9 @@ def evaluate(g_func, data: dict) -> tuple:
     fitted = ', '.join(f'{v:.4g}' if u else 'unused' for v, u in zip(params_opt, used))
     feedback = (f'score={score:.4g}  {blocks}  '
                 f'inequality penalty={viol:.2g}  trace error={tr_err:.2g}  '
-                f'negative eigenvalue={lam:.2g}  fitted params=[{fitted}]')
+                f'negative eigenvalue={lam:.2g}'
+                f'{"  REJECTED: D not positive semidefinite" if bad else ""}  '
+                f'fitted params=[{fitted}]')
     return score, {'params_opt': params_opt.tolist(), 'rel_err': err,
                    'per_block': per_block.tolist(), 'bound_viol': viol,
                    'trace_err': tr_err, 'neg_eig': lam,

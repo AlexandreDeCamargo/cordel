@@ -69,6 +69,15 @@ def exchange_matrices(ints):
     return np.array([np.einsum('prrp->pr', m['eri']) for m in ints])
 
 
+def _sdp_floor(rdm2):
+    norb = rdm2.shape[1]
+    out = []
+    for g in rdm2:
+        m = g.transpose(0, 2, 1, 3).reshape(norb * norb, norb * norb)
+        out.append(float(np.linalg.eigvalsh(0.5 * (m + m.T)).min()))
+    return float(np.min(out))
+
+
 def functional_rdm2(n_data, pred, pair_ids, ls):
     ngeo, norb = n_data.shape
     n = n_data / 2.0
@@ -580,6 +589,7 @@ def precompute_nof_reference(
         'full_pair_ids': same_rows[2],
         'full_ls_sign': same_rows[3],
         'full_geo': same_rows[4],
+        'sdp_floor': _sdp_floor(rdm2),
         'molecule': molecule,
         'basis': basis,
         'calc_dir': calc_dir,
@@ -600,7 +610,8 @@ def stack_systems(systems):
         'scales': np.array([s['scales'] for s in systems]),
         'nrep': [{'n_data': s['n_data'], 'features': s['full_features'],
                   'pair_ids': s['full_pair_ids'], 'ls_sign': s['full_ls_sign'],
-                  'geo': s['full_geo']} for s in systems],
+                  'geo': s['full_geo'], 'sdp_floor': s['sdp_floor']}
+                 for s in systems],
     }
     if systems[0].get('beyond'):
         if len(systems) > 1:
