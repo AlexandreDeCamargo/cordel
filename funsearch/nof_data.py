@@ -30,6 +30,50 @@ def _r_of_dir(path):
     return float(f'{m.group(1)}.{m.group(2)}') if m else None
 
 
+SCAN_CACHE_DIR = os.environ.get(
+    'FUNSEARCH_SCAN_CACHE',
+    os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), 'scan_cache'))
+
+
+def _scan_cache_path(molecule, basis, r_range, n_geom, rmin, rmax, live_tol,
+                     use_mom, method, doci_orbitals):
+    import hashlib
+    key = json.dumps([molecule, basis, list(r_range), n_geom, rmin, rmax, live_tol,
+                      bool(use_mom), method, doci_orbitals], sort_keys=True)
+    tag = hashlib.sha1(key.encode()).hexdigest()[:12]
+    return os.path.join(SCAN_CACHE_DIR, f'{molecule}_{basis}_{method}_{tag}.npz')
+
+
+def _scan_cache_load(*args):
+    path = _scan_cache_path(*args)
+    if not os.path.exists(path):
+        return None
+    try:
+        z = np.load(path, allow_pickle=False)
+        ints = [{'e_nuc': float(a), 'h1': b, 'eri': c}
+                for a, b, c in zip(z['e_nuc'], z['h1'], z['eri'])]
+        return (z['n_data'], z['rdm2'], z['mi'], z['r_values'], z['e_fci'],
+                float(z['degeneracy']), ints)
+    except Exception:
+        return None
+
+
+def _scan_cache_save(*args):
+    meta, payload = args[:10], args[10:]
+    n_data, rdm2, mi, r_values, e_fci, degeneracy, ints = payload
+    path = _scan_cache_path(*meta)
+    try:
+        os.makedirs(os.path.dirname(path), exist_ok=True)
+        np.savez(path, n_data=n_data, rdm2=rdm2, mi=mi, r_values=r_values,
+                 e_fci=e_fci, degeneracy=degeneracy,
+                 e_nuc=np.array([m['e_nuc'] for m in ints]),
+                 h1=np.array([m['h1'] for m in ints]),
+                 eri=np.array([m['eri'] for m in ints]))
+        print(f'  scan cached to {path}')
+    except Exception as exc:
+        print(f'  WARNING: could not cache scan ({exc})')
+
+
 def _load_scan(calc_dir):
     occ, rdm, mut = {}, {}, {}
     for root, _, files in os.walk(calc_dir):
@@ -412,10 +456,19 @@ def precompute_nof_reference(
               f'({int(keep.sum())} of {n_geom} geometries in '
               f'R = [{r_range[0]}, {r_range[1]}], window [{rmin}, {rmax}], '
               f'MOM {"on" if use_mom else "off"})...')
-        n_data, rdm2, mi, r_values, e_fci, degeneracy, ints = nof_scf.compute_scan(
-            molecule=molecule, basis=basis, r_values=grid[keep], use_mom=use_mom,
-            with_integrals=True, live_tol=live_tol, method=method,
-            doci_orbitals=doci_orbitals)
+        cached = _scan_cache_load(molecule, basis, r_range, n_geom, rmin, rmax,
+                                  live_tol, use_mom, method, doci_orbitals)
+        if cached is not None:
+            n_data, rdm2, mi, r_values, e_fci, degeneracy, ints = cached
+            print(f'  loaded from {_scan_cache_path(molecule, basis, r_range, n_geom, rmin, rmax, live_tol, use_mom, method, doci_orbitals)}')
+        else:
+            n_data, rdm2, mi, r_values, e_fci, degeneracy, ints = nof_scf.compute_scan(
+                molecule=molecule, basis=basis, r_values=grid[keep], use_mom=use_mom,
+                with_integrals=True, live_tol=live_tol, method=method,
+                doci_orbitals=doci_orbitals)
+            _scan_cache_save(molecule, basis, r_range, n_geom, rmin, rmax, live_tol,
+                             use_mom, method, doci_orbitals,
+                             n_data, rdm2, mi, r_values, e_fci, degeneracy, ints)
         print(f'  E_FCI from {e_fci.min():.8f} to {e_fci.max():.8f} Ha')
 
     print(f'  smallest relative occupation gap: {degeneracy:.3e}')
@@ -575,7 +628,7 @@ def precompute_nof_reference(
         targets = np.vstack([s_targets, x_targets])
         pair_ids = all_ids
 
-    return {
+    out = {
         **extra,
         'features': features,
         'anchors': anchors,
@@ -600,6 +653,13 @@ def precompute_nof_reference(
         'use_mom': use_mom,
         'pairs': pairs,
     }
+    if 'jkl_int' not in out:
+        out['jkl_int'] = _row_integrals(ints, pair_ids, geo, norb)
+        out['sign'] = ls_sign
+        out['e_base'] = energies(ints, n_data, functional_rdm2(
+            n_data, np.zeros((0, 3)), np.zeros(0, dtype=int), np.zeros(0)))
+        out['e_fci'] = np.asarray(e_fci, dtype=np.float64)
+    return out
 
 
 def stack_systems(systems):
@@ -613,6 +673,16 @@ def stack_systems(systems):
                   'geo': s['full_geo'], 'sdp_floor': s['sdp_floor']}
                  for s in systems],
     }
+    offsets = np.cumsum([0] + [len(s['e_fci']) for s in systems[:-1]])
+    stacked.update({
+        'geo': np.concatenate([s['geo'] + o for s, o in zip(systems, offsets)]),
+        'jkl_int': np.vstack([s['jkl_int'] for s in systems]),
+        'sign': np.concatenate([s['sign'] for s in systems]),
+        'e_base': np.concatenate([s['e_base'] for s in systems]),
+        'e_fci': np.concatenate([s['e_fci'] for s in systems]),
+        'geo_system': np.concatenate([np.full(len(s['e_fci']), i)
+                                      for i, s in enumerate(systems)]),
+    })
     if systems[0].get('beyond'):
         if len(systems) > 1:
             raise ValueError('--nof-beyond fits one molecule at a time')

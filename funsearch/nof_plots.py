@@ -42,7 +42,7 @@ def _snap_params(params, tol=5e-3, max_denominator=4):
     out = []
     for v in params:
         f = float(Fraction(float(v)).limit_denominator(max_denominator))
-        out.append(f if abs(f - float(v)) <= tol * max(abs(float(v)), 1.0) else float(v))
+        out.append(f if abs(f - float(v)) <= tol else float(v))
     return out
 
 
@@ -59,12 +59,19 @@ def _predict(func_str, params, features, live):
 def _plot_trajectory(rows, label, path):
     loss = np.maximum(np.array([-r['score'] for r in rows]), np.finfo(float).tiny)
     x = np.array([r['iteration'] for r in rows])
-    cummin = np.minimum.accumulate(loss)
-    bi = int(np.argmin(loss))
-    ymin = max(loss.min() * 0.2, 1e-16)
-    ymax = max(np.percentile(loss, 95) * 3.0, ymin * 1e3)
+    ok = np.isfinite(loss)
+    if not ok.any():
+        raise ValueError('every candidate was rejected; nothing to plot')
+    cummin = np.minimum.accumulate(np.where(ok, loss, np.inf))
+    bi = int(np.argmin(np.where(ok, loss, np.inf)))
+    ymin = max(loss[ok].min() * 0.2, 1e-16)
+    ymax = max(np.percentile(loss[ok], 95) * 3.0, ymin * 1e3)
+    cummin = np.where(np.isfinite(cummin), cummin, ymax)
     fig, ax = plt.subplots(figsize=(8, 5))
-    ax.scatter(x, loss, s=18, c=GRAY, alpha=0.5, edgecolors='none', label='candidate forms')
+    ax.scatter(x[ok], loss[ok], s=18, c=GRAY, alpha=0.5, edgecolors='none', label='candidate forms')
+    if not ok.all():
+        ax.scatter(x[~ok], np.full(int((~ok).sum()), ymax), s=20, marker='x', c=RED,
+                   alpha=0.45, linewidths=1.0, label=f'rejected ({int((~ok).sum())})')
     ax.fill_between(x, cummin, ymin, step='post', color=BLUE, alpha=0.18, label='cumulative-min error')
     ax.step(x, cummin, where='post', color=BLUE, lw=1.5)
     ax.scatter([x[bi]], [loss[bi]], s=170, facecolors='none', edgecolors=RED, linewidths=2.0,

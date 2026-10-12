@@ -147,6 +147,10 @@ class ProgramsDatabase:
         n_reset = self._config.num_islands // 2
         reset_ids = indices_sorted[:n_reset]
         keep_ids = indices_sorted[n_reset:]
+        founders = [i for i in keep_ids
+                    if self._best_program_per_island[i] is not None]
+        if not founders:
+            return
         for island_id in reset_ids:
             self._islands[island_id] = Island(
                 self._template,
@@ -157,7 +161,7 @@ class ProgramsDatabase:
                 self._prompt_docstring,
             )
             self._best_score_per_island[island_id] = -float('inf')
-            founder_id = np.random.choice(keep_ids)
+            founder_id = np.random.choice(founders)
             self._register_program_in_island(
                 self._best_program_per_island[founder_id],
                 island_id,

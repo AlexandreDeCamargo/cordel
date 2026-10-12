@@ -60,7 +60,7 @@ def _nrep(g_func, params, nrep):
         ok = np.all(np.isfinite(sub), axis=1)
         nelec = float(np.round(n_data[0].sum()))
         target = nelec * (nelec - 1.0)
-        tol = 1e-3 * float(info.get('sdp_floor', 0.0))
+        tol = max(1e-6, 1e-3 * abs(float(info.get('sdp_floor', 0.0))))
         te, lm, worst = 0.0, 0.0, -np.inf
         for g2 in _rdm2(n_data, sub[ok], pair_ids[ok], ls[ok], geo[ok], norb):
             te += (float(np.einsum('ppqq->', g2)) - target) ** 2
@@ -72,6 +72,51 @@ def _nrep(g_func, params, nrep):
         trace_err += te / ngeo
         lam += lm / ngeo
     return trace_err / len(nrep), lam / len(nrep), bad
+
+
+def _lam_residual(g_func, params, nrep):
+    total = 0.0
+    for info in nrep:
+        n_data = np.asarray(info['n_data'], dtype=np.float64)
+        feats = np.asarray(info['features'], dtype=np.float64)
+        pair_ids = np.asarray(info['pair_ids'], dtype=np.int64)
+        ls = np.asarray(info['ls_sign'], dtype=np.float64)
+        geo = np.asarray(info['geo'], dtype=np.int64)
+        ngeo, norb = n_data.shape
+        try:
+            out = g_func(feats[:, 0], feats[:, 1],
+                         np.asarray(params, dtype=np.float64))
+            sub = np.column_stack([np.asarray(v, dtype=np.float64)
+                                   * np.ones(len(feats)) for v in out])
+        except Exception:
+            return np.inf
+        ok = np.all(np.isfinite(sub), axis=1)
+        tol = max(1e-6, 1e-3 * abs(float(info.get('sdp_floor', 0.0))))
+        shift = np.eye(norb * norb) * tol
+        acc = 0.0
+        for g2 in _rdm2(n_data, sub[ok], pair_ids[ok], ls[ok], geo[ok], norb):
+            m = g2.transpose(0, 2, 1, 3).reshape(norb * norb, norb * norb)
+            m = 0.5 * (m + m.T) + shift
+            try:
+                np.linalg.cholesky(m)
+            except np.linalg.LinAlgError:
+                acc += max(0.0, -float(np.linalg.eigvalsh(m).min()))
+        total += acc / ngeo
+    return total / len(nrep)
+
+
+def _snap(params, tol=5e-3, max_denom=4):
+    out = []
+    for v in params:
+        v = float(v)
+        hit = v
+        for d in range(1, max_denom + 1):
+            c = round(v * d) / d
+            if abs(c - v) <= tol:
+                hit = c
+                break
+        out.append(hit)
+    return np.asarray(out, dtype=np.float64)
 
 
 def _errors(pred, targets, scales, masks):
@@ -90,6 +135,23 @@ def _total_error(pred, targets, scales, masks):
 
 def _violation(pred, a, b, masks):
     return float(np.mean([_bound_residual(pred[m], a[m], b[m]) for m in masks]))
+
+
+def _energy(pred, data):
+    jkl = np.asarray(data['jkl_int'], dtype=np.float64)
+    geo = np.asarray(data['geo'], dtype=np.int64)
+    sgn = np.asarray(data['sign'], dtype=np.float64)
+    e0 = np.asarray(data['e_base'], dtype=np.float64)
+    w = 2.0 * (pred[:, 0] * jkl[:, 0] + pred[:, 1] * jkl[:, 1]
+               + pred[:, 2] * sgn * jkl[:, 2])
+    return e0 + np.bincount(geo, weights=w, minlength=len(e0))
+
+
+def _energy_error(pred, data, scale):
+    if scale <= 0.0:
+        return 0.0
+    e = _energy(pred, data)
+    return float(np.mean(np.abs(e - np.asarray(data['e_fci'])))) / scale
 
 
 def _used_params(g_func, params, a, b, pred):
@@ -112,6 +174,10 @@ def evaluate(g_func, data: dict) -> tuple:
     penalty_w = 10.0
     trace_w = 0.3
     lam_w = 0.3
+    energy_w = 0.0
+    psd_w = 100.0
+    snap_slack = 0.01
+    psd_polish = {'maxiter': 200, 'xtol': 1e-6, 'ftol': 1e-6}
     n_restarts = 16
     powell = {'maxiter': 4000, 'xtol': 1e-8, 'ftol': 1e-8}
 
@@ -123,6 +189,10 @@ def evaluate(g_func, data: dict) -> tuple:
     nrep = data.get('nrep')
     a, b = feats[:, 0], feats[:, 1]
 
+    e_scale = (float(np.mean(np.abs(np.asarray(data['e_base'])
+                                    - np.asarray(data['e_fci']))))
+               if 'jkl_int' in data else 0.0)
+
     rng = np.random.default_rng(0)
 
     def loss(p):
@@ -132,7 +202,8 @@ def evaluate(g_func, data: dict) -> tuple:
         except ValueError:
             return 1e10
         err = _total_error(pred, targets, scales, masks)
-        return err + penalty_w * _violation(pred, a, b, masks)
+        return (err + penalty_w * _violation(pred, a, b, masks)
+                + energy_w * _energy_error(pred, data, e_scale))
 
     best = None
     for k in range(n_restarts):
@@ -143,14 +214,24 @@ def evaluate(g_func, data: dict) -> tuple:
     polish = minimize(loss, best.x, method='Powell', options=powell)
     if polish.fun < best.fun:
         best = polish
+    if nrep:
+        best = minimize(lambda p: loss(p) + psd_w * _lam_residual(g_func, p, nrep),
+                        best.x, method='Powell', options=psd_polish)
     params_opt = np.clip(best.x, -1e4, 1e4)
+    snapped = _snap(params_opt)
+    if not np.array_equal(snapped, params_opt):
+        base = loss(params_opt)
+        if loss(snapped) <= base + snap_slack * abs(base):
+            params_opt = snapped
 
     pred = _predict(g_func, params_opt, a, b)
     per_block = _errors(pred, targets, scales, masks)
     err = _total_error(pred, targets, scales, masks)
     viol = _violation(pred, a, b, masks)
     tr_err, lam, bad = (_nrep(g_func, params_opt, nrep) if nrep else (0.0, 0.0, False))
-    score = -(err + penalty_w * viol + trace_w * tr_err + lam_w * lam)
+    e_err = _energy_error(pred, data, e_scale)
+    score = -(err + penalty_w * viol + trace_w * tr_err + lam_w * lam
+              + energy_w * e_err)
     if bad:
         score = -np.inf
     used = _used_params(g_func, params_opt, a, b, pred)
