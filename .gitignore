@@ -34,3 +34,6 @@ cordel/plot_trees.py
 /NOF_HANDOFF.md
 /NORMALIZATIONS.md
 *.tex
+
+# cluster launcher (site-specific)
+/run_nof_gptoss.sh

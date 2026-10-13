@@ -95,8 +95,7 @@ Flags worth knowing:
 | `--max-samples`, `--target-score` | stopping conditions |
 | `--save-dir` | defaults to `nof_results/<molecule>_<basis>_<seeds>_<time>` |
 
-`--backend {ollama,vllm,claude}` selects the model; `run_nof_gptoss.sh` is a
-worked SLURM example for a single-GPU vLLM run.
+`--backend {ollama,vllm,claude}` selects the model.
 
 ## Output
 
