@@ -1,0 +1,20 @@
+# Minimal environment to run `--problem nof` on a cluster.
+#
+#   python -m venv venv && source venv/bin/activate
+#   pip install -r requirements-nof.txt
+#   pip install -e .          # installs the `funsearch` package itself
+#
+# Note: pyproject.toml also lists jax[cuda12], which is only used by
+# `--problem xc`. It is not imported anywhere on the nof path and is omitted
+# here deliberately.
+
+numpy
+scipy
+pyscf          # FCI / DOCI reference data and integrals
+matplotlib     # post-run plots (energy_vs_R, search_trajectory, cumulant_*)
+
+# --- backend: install only the one you use ---
+vllm           # --backend vllm
+# anthropic    # --backend claude
+# (--backend ollama needs no Python package; it talks to the Ollama server
+#  over HTTP via urllib, default host http://localhost:11434)

@@ -1,4 +1,4 @@
-"""FunSearch pipeline entry point — GGA XC functional discovery."""
+"""CORDEL pipeline entry point — 2-RDM cumulant functional discovery."""
 import argparse
 import dataclasses
 import json
@@ -18,7 +18,6 @@ from funsearch import nof_data
 from funsearch import nof_scf
 from funsearch import programs_database
 from funsearch import sampler as sampler_lib
-from funsearch.xc_seeds import XC_SEEDS
 
 
 def _extract_function_names(specification: str) -> tuple[str, str]:
@@ -73,7 +72,7 @@ def main(
 ) -> None:
     """Runs a FunSearch experiment."""
     if seeds is None:
-        seeds = XC_SEEDS
+        seeds = ()
     function_to_evolve, function_to_run = _extract_function_names(specification)
     template = code_manipulation.text_to_program(specification)
 
@@ -214,289 +213,6 @@ def main(
         print(f'  run_config_{log._stamp}.json  — run configuration')
         print(f'  evaluations_{log._stamp}.jsonl  — full log')
         print(f'  best_functions_{log._stamp}.py  — top-{log._top_k} functions')
-
-
-def precompute_h2_reference(
-    bond_lengths_ang: list[float] | None = None,
-    basis: str = '6-31g',
-    grid_level: int = 3,
-) -> dict:
-    """Precompute H2 FCI reference energies and densities.
-
-    Runs once before FunSearch starts.  Returns a dict with:
-      bond_lengths  – H-H distances used (Å)
-      e_ref         – FCI total energies (Ha)
-      rho_ref       – FCI electron density on DFT quadrature grid per geometry
-      w_ref         – quadrature weights per geometry
-      basis         – basis set string
-    """
-    from pyscf import dft, fci, gto, scf
-    from pyscf.dft import numint as dft_numint
-
-    if bond_lengths_ang is None:
-        bond_lengths_ang = np.linspace(0.5, 3.5, 15).tolist()
-
-    print(f'Precomputing H2 FCI reference at {len(bond_lengths_ang)} geometries '
-          f'({basis}, energy+density)...')
-
-    e_ref, rho_ref, w_ref = [], [], []
-
-    for R in bond_lengths_ang:
-        mol = gto.M(
-            atom=f'H 0 0 0; H 0 0 {R}',
-            basis=basis,
-            unit='Angstrom',
-            verbose=0,
-            output='/dev/null',
-        )
-
-        mf_hf = scf.RHF(mol)
-        mf_hf.verbose = 0
-        mf_hf.kernel()
-
-        ci = fci.FCI(mol, mf_hf.mo_coeff)
-        ci.verbose = 0
-        e_fci, civec = ci.kernel()
-        e_ref.append(float(e_fci))
-
-        norb    = mf_hf.mo_coeff.shape[1]
-        nelec   = mol.nelec
-        rdm1_mo = fci.direct_spin0.make_rdm1(civec, norb, nelec)
-        rdm1_ao = mf_hf.mo_coeff @ rdm1_mo @ mf_hf.mo_coeff.T
-
-        grids = dft.gen_grid.Grids(mol)
-        grids.level = grid_level
-        grids.build()
-
-        ao_vals = dft_numint.eval_ao(mol, grids.coords)
-        rho_fci = dft_numint.eval_rho(mol, ao_vals, rdm1_ao)
-
-        rho_ref.append(rho_fci)
-        w_ref.append(np.asarray(grids.weights, dtype=float))
-
-        print(f'  R={R:.3f} Å  →  E_FCI={e_fci:.6f} Ha')
-
-    return {
-        'bond_lengths': bond_lengths_ang,
-        'e_ref':        e_ref,
-        'rho_ref':      rho_ref,
-        'w_ref':        w_ref,
-        'basis':        basis,
-    }
-
-
-def run_xc(
-    max_samples: int | None = None,
-    target_score: float = -1e-3,
-    backend: str = 'ollama',
-    llm_model: str = 'codellama',
-    llm_host: str = 'http://localhost:11434',
-    temperature: float = 0.7,
-    max_tokens: int = 256,
-    tensor_parallel_size: int = 1,
-    reasoning_effort: str | None = None,
-    max_model_len: int = 4096,
-    gpu_memory_utilization: float = 0.90,
-    save_dir: str | None = 'results_xc',
-    geom_range: tuple[float, float] = (0.5, 3.0),
-    n_geom: int = 50,
-    basis: str = '6-31g',
-    timeout_seconds: int | None = None,
-) -> None:
-    """Run FunSearch to discover a GGA XC functional on H2 dissociation data."""
-    spec_path = os.path.join(os.path.dirname(__file__), 'xc_spec_jax.py')
-    with open(spec_path) as f:
-        specification = f.read()
-
-    bond_lengths = np.linspace(*geom_range, n_geom).tolist()
-    data = precompute_h2_reference(bond_lengths, basis=basis)
-    inputs = [(data,)]
-    config = config_lib.Config()
-
-    if save_dir:
-        os.makedirs(save_dir, exist_ok=True)
-        with open(os.path.join(save_dir, 'xc_settings.json'), 'w') as f:
-            json.dump({
-                'geom_range': list(geom_range),
-                'n_geom': n_geom,
-                'basis': basis,
-                'bond_lengths': bond_lengths,
-            }, f, indent=2)
-
-    scf_timeout = timeout_seconds if timeout_seconds is not None else max(n_geom * 6 + 60, 120)
-
-    main(
-        specification=specification,
-        inputs=inputs,
-        config=config,
-        max_samples=max_samples,
-        target_score=target_score,
-        backend=backend,
-        llm_model=llm_model,
-        llm_host=llm_host,
-        temperature=temperature,
-        max_tokens=max_tokens,
-        tensor_parallel_size=tensor_parallel_size,
-        reasoning_effort=reasoning_effort,
-        max_model_len=max_model_len,
-        gpu_memory_utilization=gpu_memory_utilization,
-        save_dir=save_dir,
-        timeout_seconds=scf_timeout,
-    )
-
-
-def precompute_ke_1d_reference(
-    n_electrons: int = 1,
-    n_potentials: int = 100,
-    n_grid: int = 500,
-    seed: int = 0,
-) -> dict:
-    """Precompute exact 1D box densities and kinetic energies."""
-    from scipy.linalg import eigh_tridiagonal
-
-    rng = np.random.default_rng(seed)
-    dx = 1.0 / (n_grid + 1)
-    x = np.linspace(dx, 1.0 - dx, n_grid)
-
-    kin_diag = np.full(n_grid, 1.0 / dx ** 2)
-    kin_off = np.full(n_grid - 1, -0.5 / dx ** 2)
-
-    densities, grads, laps, t_ref = [], [], [], []
-
-    print(f'Precomputing {n_potentials} 1D references '
-          f'(N={n_electrons}, grid={n_grid})...')
-
-    for _ in range(n_potentials):
-        a = rng.uniform(1.0, 10.0, size=3)
-        b = rng.uniform(0.4, 0.6, size=3)
-        c = rng.uniform(0.03, 0.1, size=3)
-        v = -np.sum(
-            a[:, None] * np.exp(-(x[None, :] - b[:, None]) ** 2
-                                / (2.0 * c[:, None] ** 2)),
-            axis=0,
-        )
-
-        eps, psi = eigh_tridiagonal(
-            kin_diag + v, kin_off,
-            select='i', select_range=(0, n_electrons - 1),
-        )
-        psi = psi / np.sqrt(dx)
-
-        n = np.sum(psi[:, :n_electrons] ** 2, axis=1)
-        t_exact = float(np.sum(eps[:n_electrons]) - np.sum(v * n) * dx)
-
-        densities.append(n)
-        grads.append(np.gradient(n, dx))
-        laps.append(np.gradient(np.gradient(n, dx), dx))
-        t_ref.append(t_exact)
-
-    print(f'  mean exact T = {np.mean(t_ref):.6f} Ha')
-
-    return {
-        'densities': densities,
-        'grads': grads,
-        'laps': laps,
-        'T_ref': t_ref,
-        'dx': dx,
-        'n_electrons': n_electrons,
-        'n_grid': n_grid,
-    }
-
-
-KE_SEEDS_1D = [
-    """\
-    return params[0] * a ** 3
-""",
-]
-
-KE_PROMPT_DOCSTRING_1D = (
-    'Vectorized array function of arrays a, b, c; return an array of the same shape. '
-    'Scored by an error metric against hidden targets; lower error is better. '
-    'Use np ops only; coefficients must come from params[0..4]. '
-    'Guard divisions (e.g. a + 1e-10).'
-)
-
-KE_SYSTEM_PROMPT_1D = (
-    "You will be shown Python code ending with an incomplete function that maps "
-    "three numpy arrays (a, b, c) and a parameter vector params to an output array.\n\n"
-    "Respond in TWO parts:\n"
-    "1. First, in plain English prose (no code), state the functional form you "
-    "will try and why it might reduce the error. Be concise (2-4 sentences).\n"
-    "2. Then provide the function body inside a single ```python ... ``` block. "
-    "Inside the fence, write ONLY executable Python statements (assignments and "
-    "a `return`). Do NOT include the `def` line, a docstring, or `#` comments.\n\n"
-    "Rules for the code inside the fence:\n"
-    "- Inputs a, b, c are numpy arrays of equal shape; return an array of the same shape.\n"
-    "- All numerical coefficients must come from params[0]..params[4].\n"
-    "- Use np (numpy) operations only.\n"
-    "- Guard divisions (e.g. a + 1e-10)."
-)
-
-
-def run_ke_1d(
-    max_samples: int | None = None,
-    target_score: float = -1e-3,
-    backend: str = 'ollama',
-    llm_model: str = 'codellama',
-    llm_host: str = 'http://localhost:11434',
-    temperature: float = 0.7,
-    max_tokens: int = 256,
-    tensor_parallel_size: int = 1,
-    reasoning_effort: str | None = None,
-    max_model_len: int = 4096,
-    gpu_memory_utilization: float = 0.90,
-    save_dir: str | None = 'results_ke_1d',
-    n_electrons: int = 1,
-    n_potentials: int = 100,
-    n_grid: int = 500,
-    seed: int = 0,
-    timeout_seconds: int = 120,
-) -> None:
-    """Run FunSearch to discover a 1D non-interacting kinetic energy functional."""
-    spec_path = os.path.join(os.path.dirname(__file__), 'ke_spec_1d.py')
-    with open(spec_path) as f:
-        specification = f.read()
-
-    data = precompute_ke_1d_reference(
-        n_electrons=n_electrons,
-        n_potentials=n_potentials,
-        n_grid=n_grid,
-        seed=seed,
-    )
-    inputs = [(data,)]
-    config = config_lib.Config()
-
-    if save_dir:
-        os.makedirs(save_dir, exist_ok=True)
-        with open(os.path.join(save_dir, 'ke_settings.json'), 'w') as f:
-            json.dump({
-                'n_electrons': n_electrons,
-                'n_potentials': n_potentials,
-                'n_grid': n_grid,
-                'seed': seed,
-            }, f, indent=2)
-
-    main(
-        specification=specification,
-        inputs=inputs,
-        config=config,
-        max_samples=max_samples,
-        target_score=target_score,
-        backend=backend,
-        llm_model=llm_model,
-        llm_host=llm_host,
-        temperature=temperature,
-        max_tokens=max_tokens,
-        tensor_parallel_size=tensor_parallel_size,
-        reasoning_effort=reasoning_effort,
-        max_model_len=max_model_len,
-        gpu_memory_utilization=gpu_memory_utilization,
-        save_dir=save_dir,
-        timeout_seconds=timeout_seconds,
-        seeds=KE_SEEDS_1D,
-        prompt_docstring=KE_PROMPT_DOCSTRING_1D,
-        system_prompt=KE_SYSTEM_PROMPT_1D,
-    )
 
 
 NOF_SEEDS = [
@@ -832,11 +548,6 @@ def cli() -> None:
     parser = argparse.ArgumentParser(
         description='FunSearch — functional discovery via LLM-guided evolution')
 
-    parser.add_argument('--problem', choices=['xc', 'ke', 'nof'], default='xc',
-                        help='xc: GGA XC functional on H2  |  ke: 1D kinetic '
-                             'energy functional  |  nof: 2-RDM cumulant '
-                             'functional (default: xc)')
-
     # --- backend ---
     parser.add_argument('--backend', choices=['ollama', 'vllm', 'claude'], default='ollama',
                         help='LLM backend (default: ollama). claude uses the Anthropic API '
@@ -888,21 +599,9 @@ def cli() -> None:
     parser.add_argument('--target-score', type=float, default=-1e-2,
                         help='Stop when best score >= this value (default: -1e-2)')
 
-    # --- geometry / timeout (xc) ---
-    parser.add_argument('--n-geom', type=int, default=15,
-                        help='Number of H2 geometries (default: 2). ')
+    # --- timeout ---
     parser.add_argument('--timeout', type=int, default=600,
-                        help='Per-evaluation timeout in seconds (default: n_geom * 6 + 60)')
-
-    # --- ke problem ---
-    parser.add_argument('--n-electrons', type=int, default=1,
-                        help='Number of fermions in the 1D box (ke, default: 1)')
-    parser.add_argument('--n-potentials', type=int, default=100,
-                        help='Number of reference potentials (ke, default: 100)')
-    parser.add_argument('--n-grid', type=int, default=500,
-                        help='Grid points in the 1D box (ke, default: 500)')
-    parser.add_argument('--seed', type=int, default=0,
-                        help='RNG seed for reference potentials (ke, default: 0)')
+                        help='Per-evaluation timeout in seconds (default: 600)')
 
     # --- nof problem ---
     parser.add_argument('--nof-molecule', nargs='+', default=[nof_data.DEFAULT_MOLECULE],
@@ -968,71 +667,10 @@ def cli() -> None:
     if args.max_tokens is None:
         args.max_tokens = 16000 if args.backend == 'claude' else 512
 
-    if args.problem == 'nof':
-        if args.nof_data_dir is not None and len(args.nof_molecule) > 1:
-            parser.error('--nof-data-dir reads one stored scan, so it takes a single '
-                         '--nof-molecule')
-        run_nof(
-            max_samples=args.max_samples,
-            target_score=args.target_score,
-            backend=args.backend,
-            llm_model=args.model,
-            llm_host=args.host,
-            temperature=args.temperature,
-            max_tokens=args.max_tokens,
-            tensor_parallel_size=args.tensor_parallel_size,
-            reasoning_effort=args.reasoning_effort,
-            max_model_len=args.max_model_len,
-            gpu_memory_utilization=args.gpu_memory_utilization,
-            top_p=args.top_p,
-            top_k=args.top_k,
-            dtype=args.dtype,
-            enforce_eager=not args.no_enforce_eager,
-            expert_parallel=args.expert_parallel,
-            kv_cache_dtype=args.kv_cache_dtype,
-            save_dir=args.save_dir,
-            molecules=args.nof_molecule,
-            basis=args.nof_basis,
-            n_geom=args.nof_n_geom,
-            rmin=args.nof_rmin,
-            rmax=args.nof_rmax,
-            live_tol=args.nof_live_tol,
-            method=args.nof_method,
-            doci_orbitals=args.nof_doci_orbitals,
-            use_mom=not args.nof_no_mom,
-            calc_dir=args.nof_data_dir,
-            seed_set=args.nof_seeds,
-            timeout_seconds=args.timeout,
-            inter=args.nof_inter,
-            quad=args.nof_quad,
-            beyond=args.nof_beyond,
-            quad_base=args.nof_quad_base,
-        )
-        return
-
-    if args.problem == 'ke':
-        run_ke_1d(
-            max_samples=args.max_samples,
-            target_score=args.target_score,
-            backend=args.backend,
-            llm_model=args.model,
-            llm_host=args.host,
-            temperature=args.temperature,
-            max_tokens=args.max_tokens,
-            tensor_parallel_size=args.tensor_parallel_size,
-            reasoning_effort=args.reasoning_effort,
-            max_model_len=args.max_model_len,
-            gpu_memory_utilization=args.gpu_memory_utilization,
-            save_dir=args.save_dir or 'results_ke_1d',
-            n_electrons=args.n_electrons,
-            n_potentials=args.n_potentials,
-            n_grid=args.n_grid,
-            seed=args.seed,
-            timeout_seconds=args.timeout,
-        )
-        return
-
-    run_xc(
+    if args.nof_data_dir is not None and len(args.nof_molecule) > 1:
+        parser.error('--nof-data-dir reads one stored scan, so it takes a single '
+                     '--nof-molecule')
+    run_nof(
         max_samples=args.max_samples,
         target_score=args.target_score,
         backend=args.backend,
@@ -1044,9 +682,29 @@ def cli() -> None:
         reasoning_effort=args.reasoning_effort,
         max_model_len=args.max_model_len,
         gpu_memory_utilization=args.gpu_memory_utilization,
+        top_p=args.top_p,
+        top_k=args.top_k,
+        dtype=args.dtype,
+        enforce_eager=not args.no_enforce_eager,
+        expert_parallel=args.expert_parallel,
+        kv_cache_dtype=args.kv_cache_dtype,
         save_dir=args.save_dir,
-        n_geom=args.n_geom,
+        molecules=args.nof_molecule,
+        basis=args.nof_basis,
+        n_geom=args.nof_n_geom,
+        rmin=args.nof_rmin,
+        rmax=args.nof_rmax,
+        live_tol=args.nof_live_tol,
+        method=args.nof_method,
+        doci_orbitals=args.nof_doci_orbitals,
+        use_mom=not args.nof_no_mom,
+        calc_dir=args.nof_data_dir,
+        seed_set=args.nof_seeds,
         timeout_seconds=args.timeout,
+        inter=args.nof_inter,
+        quad=args.nof_quad,
+        beyond=args.nof_beyond,
+        quad_base=args.nof_quad_base,
     )
 
 
