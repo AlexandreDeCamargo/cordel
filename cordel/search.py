@@ -415,7 +415,7 @@ NOF_QUAD_SYSTEM_PROMPT = (
 
 def run_nof(
     max_samples: int | None = None,
-    target_score: float = -1e-3,
+    target_score: float = -1e-5,
     backend: str = 'ollama',
     llm_model: str = 'codellama',
     llm_host: str = 'http://localhost:11434',
@@ -444,6 +444,9 @@ def run_nof(
     use_mom: bool = True,
     calc_dir: str | None = None,
     seed_set: str = 'strong',
+    energy_weight: float = 0.0,
+    optimizer: str = 'Powell',
+    full_d: bool = False,
     timeout_seconds: int = 120,
     inter: bool = False,
     quad: bool = False,
@@ -472,13 +475,18 @@ def run_nof(
         calc_dir=calc_dir, inter=inter, quad=quad,
         quad_base=quad_base, beyond=beyond) for molecule in molecules]
     data = nof_data.stack_systems(systems)
+    data['energy_w'] = energy_weight
+    data['optimizer'] = optimizer
+    data['full_d'] = full_d
     inputs = [(data,)]
     config = config_lib.Config()
 
     if save_dir:
         os.makedirs(save_dir, exist_ok=True)
         with open(os.path.join(save_dir, 'nof_settings.json'), 'w') as f:
-            json.dump({'seed_set': seed_set, 'systems': [{
+            json.dump({'seed_set': seed_set, 'energy_w': energy_weight,
+                       'optimizer': optimizer,
+                       'full_d': full_d, 'systems': [{
                 'molecule': s['molecule'],
                 'basis': basis,
                 'r_range': list(r_range),
@@ -596,8 +604,8 @@ def cli() -> None:
     # --- stopping ---
     parser.add_argument('--max-samples', type=int, default=None,
                         help='Stop after N accepted LLM samples (default: no limit)')
-    parser.add_argument('--target-score', type=float, default=-1e-2,
-                        help='Stop when best score >= this value (default: -1e-2)')
+    parser.add_argument('--target-score', type=float, default=-1e-5,
+                        help='Stop when best score >= this value (default: -1e-5)')
 
     # --- timeout ---
     parser.add_argument('--timeout', type=int, default=600,
@@ -647,6 +655,15 @@ def cli() -> None:
                         help='Fit the four-index 2-RDM elements between two pairs from '
                              'occupations and Hamiltonian integrals instead of the J/K/L '
                              'blocks (nof, default: off)')
+    parser.add_argument('--nof-energy-weight', type=float, default=0.0,
+                        help='weight of the energy error in the loss (nof, '
+                             'default: 0.0 = cumulant blocks only)')
+    parser.add_argument('--nof-optimizer', choices=['Powell', 'Nelder-Mead'],
+                        default='Powell',
+                        help='optimizer used to fit params per candidate (nof, '
+                             'default: Powell)')
+    parser.add_argument('--nof-full-d', action='store_true',
+                        help='enforce the full D condition inside the fit, not only in the final polish (nof, default: off)')
     parser.add_argument('--nof-seeds', choices=sorted(NOF_SEED_SETS), default='strong',
                         help='strong: seed the islands with the known functional '
                              'form  |  minimal: start only from the dummy body so '
@@ -699,6 +716,9 @@ def cli() -> None:
         use_mom=not args.nof_no_mom,
         calc_dir=args.nof_data_dir,
         seed_set=args.nof_seeds,
+        energy_weight=args.nof_energy_weight,
+        optimizer=args.nof_optimizer,
+        full_d=args.nof_full_d,
         timeout_seconds=args.timeout,
         inter=args.nof_inter,
         quad=args.nof_quad,

@@ -23,22 +23,31 @@ def _bound_residual(pred, a, b):
     return float(np.mean(v1 ** 2 + v2 ** 2))
 
 
-def _rdm2(n_data, pred, pair_ids, ls, geo, norb):
-    d = np.eye(norb)
+def _rdm2_batch(n_data, pred, pair_ids, ls, geo, norb):
     idx = np.arange(norb)
     p_, q_ = pair_ids // norb, pair_ids % norb
     dj, dk, dl = pred[:, 0], pred[:, 1], pred[:, 2] * ls
-    for gi in range(n_data.shape[0]):
-        nv = n_data[gi]
-        out = (np.einsum('p,r,pq,rs->pqrs', nv, nv, d, d)
-               - 0.5 * np.einsum('p,r,ps,qr->pqrs', nv, nv, d, d))
-        out[idx, idx, idx, idx] += 2.0 * (nv / 2.0) * (1.0 - nv / 2.0)
-        sel = geo == gi
-        for x, y in ((p_[sel], q_[sel]), (q_[sel], p_[sel])):
-            np.add.at(out, (x, x, y, y), 2.0 * dj[sel])
-            np.add.at(out, (x, y, y, x), 2.0 * dk[sel])
-            np.add.at(out, (x, y, x, y), 2.0 * dl[sel])
-        yield out
+    ngeo = n_data.shape[0]
+    out = np.zeros((ngeo, norb, norb, norb, norb), dtype=np.float64)
+    pp, rr = idx[:, None], idx[None, :]
+    out[:, pp, pp, rr, rr] = n_data[:, :, None] * n_data[:, None, :]
+    out[:, pp, rr, rr, pp] -= 0.5 * (n_data[:, :, None] * n_data[:, None, :])
+    out[:, idx, idx, idx, idx] += 2.0 * (n_data / 2.0) * (1.0 - n_data / 2.0)
+    for x, y in ((p_, q_), (q_, p_)):
+        np.add.at(out, (geo, x, x, y, y), 2.0 * dj)
+        np.add.at(out, (geo, x, y, y, x), 2.0 * dk)
+        np.add.at(out, (geo, x, y, x, y), 2.0 * dl)
+    return out
+
+
+def _dmat(batch, norb):
+    ngeo = batch.shape[0]
+    m = batch.transpose(0, 1, 3, 2, 4).reshape(ngeo, norb * norb, norb * norb)
+    return 0.5 * (m + m.transpose(0, 2, 1))
+
+
+def _rdm2(n_data, pred, pair_ids, ls, geo, norb):
+    yield from _rdm2_batch(n_data, pred, pair_ids, ls, geo, norb)
 
 
 def _nrep(g_func, params, nrep):
@@ -61,13 +70,11 @@ def _nrep(g_func, params, nrep):
         nelec = float(np.round(n_data[0].sum()))
         target = nelec * (nelec - 1.0)
         tol = max(1e-6, 1e-3 * abs(float(info.get('sdp_floor', 0.0))))
-        te, lm, worst = 0.0, 0.0, -np.inf
-        for g2 in _rdm2(n_data, sub[ok], pair_ids[ok], ls[ok], geo[ok], norb):
-            te += (float(np.einsum('ppqq->', g2)) - target) ** 2
-            m = g2.transpose(0, 2, 1, 3).reshape(norb * norb, norb * norb)
-            w = float(np.linalg.eigvalsh(0.5 * (m + m.T)).min())
-            lm += max(0.0, -w)
-            worst = max(worst, -w)
+        batch = _rdm2_batch(n_data, sub[ok], pair_ids[ok], ls[ok], geo[ok], norb)
+        te = float(np.sum((np.einsum('gppqq->g', batch) - target) ** 2))
+        w = np.linalg.eigvalsh(_dmat(batch, norb)).min(axis=1)
+        lm = float(np.maximum(-w, 0.0).sum())
+        worst = float((-w).max())
         bad = bad or worst > tol
         trace_err += te / ngeo
         lam += lm / ngeo
@@ -93,14 +100,19 @@ def _lam_residual(g_func, params, nrep):
         ok = np.all(np.isfinite(sub), axis=1)
         tol = max(1e-6, 1e-3 * abs(float(info.get('sdp_floor', 0.0))))
         shift = np.eye(norb * norb) * tol
-        acc = 0.0
-        for g2 in _rdm2(n_data, sub[ok], pair_ids[ok], ls[ok], geo[ok], norb):
-            m = g2.transpose(0, 2, 1, 3).reshape(norb * norb, norb * norb)
-            m = 0.5 * (m + m.T) + shift
+        mats = _dmat(_rdm2_batch(n_data, sub[ok], pair_ids[ok], ls[ok],
+                                 geo[ok], norb), norb) + shift
+        failed = []
+        for i, m in enumerate(mats):
             try:
                 np.linalg.cholesky(m)
             except np.linalg.LinAlgError:
-                acc += max(0.0, -float(np.linalg.eigvalsh(m).min()))
+                failed.append(i)
+        if failed:
+            w = np.linalg.eigvalsh(mats[failed]).min(axis=1)
+            acc = float(np.maximum(-w, 0.0).sum())
+        else:
+            acc = 0.0
         total += acc / ngeo
     return total / len(nrep)
 
@@ -174,12 +186,16 @@ def evaluate(g_func, data: dict) -> tuple:
     penalty_w = 10.0
     trace_w = 0.3
     lam_w = 0.3
-    energy_w = 0.0
+    energy_w = float(data.get('energy_w', 0.0))
     psd_w = 100.0
     snap_slack = 0.01
-    psd_polish = {'maxiter': 200, 'xtol': 1e-6, 'ftol': 1e-6}
+    method = str(data.get('optimizer', 'Powell'))
+    full_d = bool(data.get('full_d', False))
+    xkey, fkey = (('xatol', 'fatol') if method == 'Nelder-Mead'
+                  else ('xtol', 'ftol'))
+    psd_polish = {'maxiter': 200, xkey: 1e-6, fkey: 1e-6}
     n_restarts = 16
-    powell = {'maxiter': 4000, 'xtol': 1e-8, 'ftol': 1e-8}
+    opt_opts = {'maxiter': 4000, xkey: 1e-8, fkey: 1e-8}
 
     feats = np.asarray(data['features'], dtype=np.float64)
     targets = np.asarray(data['targets'], dtype=np.float64)
@@ -202,21 +218,25 @@ def evaluate(g_func, data: dict) -> tuple:
         except ValueError:
             return 1e10
         err = _total_error(pred, targets, scales, masks)
-        return (err + penalty_w * _violation(pred, a, b, masks)
-                + energy_w * _energy_error(pred, data, e_scale))
+        val = (err + penalty_w * _violation(pred, a, b, masks)
+               + energy_w * _energy_error(pred, data, e_scale))
+        if full_d and nrep:
+            val += psd_w * _lam_residual(g_func, p, nrep)
+        return val
 
     best = None
     for k in range(n_restarts):
         p_init = params_init if k == 0 else rng.normal(0.0, 0.5, size=len(params_init))
-        opt = minimize(loss, p_init, method='Powell', options=powell)
+        opt = minimize(loss, p_init, method=method, options=opt_opts)
         if best is None or opt.fun < best.fun:
             best = opt
-    polish = minimize(loss, best.x, method='Powell', options=powell)
+    polish = minimize(loss, best.x, method=method, options=opt_opts)
     if polish.fun < best.fun:
         best = polish
     if nrep:
-        best = minimize(lambda p: loss(p) + psd_w * _lam_residual(g_func, p, nrep),
-                        best.x, method='Powell', options=psd_polish)
+        obj = (loss if full_d else
+               (lambda p: loss(p) + psd_w * _lam_residual(g_func, p, nrep)))
+        best = minimize(obj, best.x, method=method, options=psd_polish)
     params_opt = np.clip(best.x, -1e4, 1e4)
     snapped = _snap(params_opt)
     if not np.array_equal(snapped, params_opt):
