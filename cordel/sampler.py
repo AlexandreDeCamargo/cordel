@@ -8,8 +8,8 @@ from collections.abc import Collection, Sequence
 
 import numpy as np
 
-from funsearch import evaluator as evaluator_lib
-from funsearch import programs_database
+from cordel import evaluator as evaluator_lib
+from cordel import programs_database
 
 
 # ---------------------------------------------------------------------------
@@ -412,7 +412,7 @@ class Sampler:
             print(prompt.code)
             print(f'{"="*60}')
             import os
-            save_dir = os.environ.get('FUNSEARCH_SAVE_DIR', 'results_xc')
+            save_dir = os.environ.get('CORDEL_SAVE_DIR', 'nof_results')
             os.makedirs(save_dir, exist_ok=True)
             with open(os.path.join(save_dir, 'prompts.log'), 'a') as f:
                 f.write(f'\n{"="*60}\nSAMPLE {self._sample_count}\n{"="*60}\n')

@@ -10,26 +10,26 @@ from typing import Any
 
 import numpy as np
 
-from funsearch import code_manipulation
-from funsearch import config as config_lib
-from funsearch import evaluator as evaluator_lib
-from funsearch import logger as logger_lib
-from funsearch import nof_data
-from funsearch import nof_scf
-from funsearch import programs_database
-from funsearch import sampler as sampler_lib
+from cordel import code_manipulation
+from cordel import config as config_lib
+from cordel import evaluator as evaluator_lib
+from cordel import logger as logger_lib
+from cordel import nof_data
+from cordel import nof_scf
+from cordel import programs_database
+from cordel import sampler as sampler_lib
 
 
 def _extract_function_names(specification: str) -> tuple[str, str]:
     """Returns (function_to_evolve, function_to_run) from the spec."""
-    evolve = list(code_manipulation.yield_decorated(specification, 'funsearch', 'evolve'))
+    evolve = list(code_manipulation.yield_decorated(specification, 'cordel', 'evolve'))
     if len(evolve) != 1:
         raise ValueError(
-            f'Expected exactly 1 @funsearch.evolve decorated function, found {len(evolve)}.')
-    run = list(code_manipulation.yield_decorated(specification, 'funsearch', 'run'))
+            f'Expected exactly 1 @cordel.evolve decorated function, found {len(evolve)}.')
+    run = list(code_manipulation.yield_decorated(specification, 'cordel', 'run'))
     if len(run) != 1:
         raise ValueError(
-            f'Expected exactly 1 @funsearch.run decorated function, found {len(run)}.')
+            f'Expected exactly 1 @cordel.run decorated function, found {len(run)}.')
     return evolve[0], run[0]
 
 
@@ -70,7 +70,7 @@ def main(
     prompt_docstring: str | None = None,
     system_prompt: str | None = None,
 ) -> None:
-    """Runs a FunSearch experiment."""
+    """Runs a CORDEL search."""
     if seeds is None:
         seeds = ()
     function_to_evolve, function_to_run = _extract_function_names(specification)
@@ -121,7 +121,7 @@ def main(
     ]
 
     if save_dir:
-        os.environ['FUNSEARCH_SAVE_DIR'] = save_dir
+        os.environ['CORDEL_SAVE_DIR'] = save_dir
         _save_run_config(
             save_dir,
             stamp=log._stamp,
@@ -535,18 +535,18 @@ def run_nof(
     )
 
     try:
-        from funsearch import nof_plots
+        from cordel import nof_plots
         for path in nof_plots.plot_run(save_dir):
             print(f'  plot: {path}')
     except Exception as e:
         print(f'\nPlots skipped ({type(e).__name__}: {e}). Regenerate with: '
-              f'python -m funsearch.nof_plots {save_dir}')
+              f'python -m cordel.nof_plots {save_dir}')
 
 
 def cli() -> None:
     """Console-script entry point."""
     parser = argparse.ArgumentParser(
-        description='FunSearch — functional discovery via LLM-guided evolution')
+        description='CORDEL — LLM-guided search for natural orbital functionals')
 
     # --- backend ---
     parser.add_argument('--backend', choices=['ollama', 'vllm', 'claude'], default='ollama',
@@ -655,8 +655,7 @@ def cli() -> None:
     # --- output ---
     parser.add_argument('--save-dir', default=None,
                         help='Directory for results '
-                             '(default: results_xc, results_ke_1d, or '
-                             'nof_results/<molecule>_<basis>_<seeds>_<time>)')
+                             '(default: nof_results/<molecule>_<basis>_<seeds>_<time>)')
 
     args = parser.parse_args()
 

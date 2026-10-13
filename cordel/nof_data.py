@@ -5,7 +5,7 @@ import re
 
 import numpy as np
 
-from funsearch import nof_scf
+from cordel import nof_scf
 
 DEFAULT_MOLECULE = 'H4_linear'
 DEFAULT_BASIS = '6-31g'
@@ -31,7 +31,7 @@ def _r_of_dir(path):
 
 
 SCAN_CACHE_DIR = os.environ.get(
-    'FUNSEARCH_SCAN_CACHE',
+    'CORDEL_SCAN_CACHE',
     os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), 'scan_cache'))
 
 

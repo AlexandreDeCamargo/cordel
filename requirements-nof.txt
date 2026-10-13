@@ -2,7 +2,7 @@
 #
 #   python -m venv venv && source venv/bin/activate
 #   pip install -r requirements-nof.txt
-#   pip install -e .          # installs the `funsearch` package itself
+#   pip install -e .          # installs the `cordel` package itself
 #
 # Note: pyproject.toml also lists jax[cuda12], which is only used by
 # `--problem xc`. It is not imported anywhere on the nof path and is omitted

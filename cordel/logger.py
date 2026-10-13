@@ -49,7 +49,7 @@ class ProgressLogger:
             self._log_path = os.path.join(save_dir, f'evaluations_{self._stamp}.jsonl')
             self._summary_path = os.path.join(save_dir, f'best_functions_{self._stamp}.py')
             with open(self._summary_path, 'w') as f:
-                f.write(f'# FunSearch — started {self._stamp}\n\n')
+                f.write(f'# CORDEL — started {self._stamp}\n\n')
 
             # Save run configuration
             if run_config:
@@ -167,7 +167,7 @@ class ProgressLogger:
         top = sorted(self._all_results, key=lambda x: x[0], reverse=True)[:self._top_k]
         with open(self._summary_path, 'w') as f:
             f.write(
-                f'# FunSearch best functions\n'
+                f'# CORDEL best functions\n'
                 f'# Updated: {datetime.now().strftime("%Y-%m-%d %H:%M:%S")}'
                 f'  |  evaluations: {self._iteration}'
                 f'  |  best score: {self._best_score:+.6f}\n\n'

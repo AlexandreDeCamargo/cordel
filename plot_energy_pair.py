@@ -16,8 +16,8 @@ plt.rcParams.update({
 from matplotlib.lines import Line2D
 import numpy as np
 
-from funsearch import nof_data
-from funsearch import nof_plots
+from cordel import nof_data
+from cordel import nof_plots
 
 BLUE = '#1f77b4'
 GOLD = '#e0a800'

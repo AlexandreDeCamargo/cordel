@@ -8,8 +8,8 @@ matplotlib.use('Agg')
 import matplotlib.pyplot as plt
 import numpy as np
 
-from funsearch import nof_data
-from funsearch import nof_scf
+from cordel import nof_data
+from cordel import nof_scf
 
 RED = 'red'
 BLUE = 'tab:blue'

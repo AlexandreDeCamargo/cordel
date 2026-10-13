@@ -11,7 +11,7 @@ matplotlib.use('Agg')
 import matplotlib.pyplot as plt
 import numpy as np
 
-from funsearch.nof_plots import _snap_params
+from cordel.nof_plots import _snap_params
 
 BLUE = '#2A6D9E'
 FILL = '#DCE8F4'

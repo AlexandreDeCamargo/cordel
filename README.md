@@ -2,6 +2,8 @@
 
 # CORDEL
 
+`python -m cordel.search`
+
 LLM-guided program search for natural orbital functionals. A language model
 writes a candidate functional as Python source, the candidate is fitted and
 scored against reference 2-RDM data, and the survivors are hung back on the line
@@ -17,7 +19,7 @@ to seed the next prompt.
 | **Evolve** | Prompts are built from sampled islands; weak islands are periodically reset from the best programs of the strong ones. |
 
 Eight islands, two programs per prompt, four samples per prompt, weak islands
-reset every 20 prompts (`funsearch/config.py`).
+reset every 20 prompts (`cordel/config.py`).
 
 ## What is searched
 
@@ -25,7 +27,7 @@ The evolved function maps a pair of natural orbital occupations to the three
 cumulant blocks of the 2-RDM:
 
 ```python
-@funsearch.evolve
+@cordel.evolve
 def g(a: np.ndarray, b: np.ndarray, params: np.ndarray) -> tuple:
     return (params[0] * a, params[1] * b, params[2] * (a + b))
 ```
@@ -64,20 +66,20 @@ The smallest useful run — H2 in a minimal basis, a local Ollama model, startin
 from the dummy body so the search has to find the form itself:
 
 ```bash
-python -m funsearch.funsearch --nof-molecule H2 --nof-basis sto-3g --nof-seeds minimal --max-samples 200
+python -m cordel.search --nof-molecule H2 --nof-basis sto-3g --nof-seeds minimal --max-samples 200
 ```
 
 A DOCI run on N2 with a local vLLM model:
 
 ```bash
-python -m funsearch.funsearch --nof-molecule N2 --nof-basis sto-6g --nof-method doci --backend vllm --model /path/to/model --max-model-len 16384 --max-tokens 8192 --max-samples 200
+python -m cordel.search --nof-molecule N2 --nof-basis sto-6g --nof-method doci --backend vllm --model /path/to/model --max-model-len 16384 --max-tokens 8192 --max-samples 200
 ```
 
 Fitting one functional to several molecules at once — one set of `params` for
 all of them:
 
 ```bash
-python -m funsearch.funsearch --nof-molecule H2 N2 --nof-basis sto-6g --nof-method doci --backend claude --max-samples 200
+python -m cordel.search --nof-molecule H2 N2 --nof-basis sto-6g --nof-method doci --backend claude --max-samples 200
 ```
 
 Flags worth knowing:

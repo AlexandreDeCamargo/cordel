@@ -9,8 +9,8 @@ from typing import Any
 
 import numpy as np
 
-from funsearch import code_manipulation
-from funsearch import programs_database
+from cordel import code_manipulation
+from cordel import programs_database
 
 
 # ---------------------------------------------------------------------------

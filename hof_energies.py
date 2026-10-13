@@ -5,8 +5,8 @@ import os
 
 import numpy as np
 
-from funsearch import nof_data
-from funsearch import nof_plots
+from cordel import nof_data
+from cordel import nof_plots
 
 import plot_energy_pair as pep
 

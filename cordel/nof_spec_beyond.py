@@ -33,7 +33,7 @@ def _used_params(g_func, params, cols, live, pred):
     return used
 
 
-@funsearch.run
+@cordel.run
 def evaluate(g_func, data: dict) -> tuple:
     from scipy.optimize import minimize
 
@@ -92,7 +92,7 @@ def evaluate(g_func, data: dict) -> tuple:
                    'feedback': feedback}
 
 
-@funsearch.evolve
+@cordel.evolve
 def g(a: np.ndarray, b: np.ndarray, c: np.ndarray, d: np.ndarray,
       u: np.ndarray, v: np.ndarray, w: np.ndarray,
       tJ: np.ndarray, tK: np.ndarray, tL: np.ndarray, tQ: np.ndarray,

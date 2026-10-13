@@ -18,8 +18,7 @@ export TRITON_CACHE_DIR=/scratch/al3x/.triton
 export HF_DATASETS_OFFLINE=1
 export TRANSFORMERS_OFFLINE=1
 
-python -m funsearch.funsearch \
-    --problem nof \
+python -m cordel.search \
     --nof-molecule H2 \
     --nof-basis sto-3g \
     --nof-seeds minimal \

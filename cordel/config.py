@@ -1,4 +1,4 @@
-"""Configuration of a FunSearch experiment."""
+"""Configuration of a CORDEL experiment."""
 import dataclasses
 
 
@@ -22,7 +22,7 @@ class ProgramsDatabaseConfig:
 
 @dataclasses.dataclass(frozen=True)
 class Config:
-    """Configuration of a FunSearch experiment.
+    """Configuration of a CORDEL experiment.
 
     Attributes:
         programs_database: Configuration of the evolutionary algorithm.

@@ -3,7 +3,7 @@ requires = ["setuptools>=61"]
 build-backend = "setuptools.build_meta"
 
 [project]
-name = "funsearch"
+name = "cordel"
 version = "0.1.0"
 description = "CORDEL: LLM-guided discovery of 2-RDM cumulant functionals"
 readme = "README.md"
@@ -18,8 +18,8 @@ dependencies = [
 vllm = ["vllm"]
 
 [project.scripts]
-funsearch = "funsearch.funsearch:cli"
+cordel = "cordel.search:cli"
 
 [tool.setuptools.packages.find]
 where   = ["."]
-include = ["funsearch*"]
+include = ["cordel*"]
