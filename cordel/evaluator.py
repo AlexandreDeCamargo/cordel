@@ -197,8 +197,10 @@ class Sandbox:
                   file=sys.stderr)
             return None, False, {'error': 'empty program or missing function'}
 
-        result_queue: multiprocessing.Queue = multiprocessing.Queue()
-        process = multiprocessing.Process(
+        ctx = (multiprocessing.get_context('spawn') if 'jax' in sys.modules
+               else multiprocessing.get_context())
+        result_queue: multiprocessing.Queue = ctx.Queue()
+        process = ctx.Process(
             target=self._run_in_subprocess,
             args=(program, function_to_run, function_to_evolve, inputs, result_queue),
         )
