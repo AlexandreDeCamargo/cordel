@@ -91,15 +91,27 @@ def evaluate(ef_func, data: dict) -> tuple:
             params_opt = snapped
 
     t_pred, neg = _predict_energies(ef_func, params_opt, densities, grads, laps, dx)
+    test = data.get('test')
+    if test:
+        t_test, _ = _predict_energies(ef_func, params_opt, test['densities'],
+                                     test['grads'], test['laps'], dx)
+        r_test = np.asarray(test['T_ref'], dtype=np.float64)
+        mae_test = float(np.mean(np.abs(t_test - r_test)))
+        rel_test = float(np.mean(np.abs(t_test - r_test)
+                                 / np.abs(r_test))) * 100.0
+    else:
+        mae_test = rel_test = float('nan')
     mae = float(np.mean(np.abs(t_pred - t_ref)))
     rel = float(np.mean(np.abs(t_pred - t_ref) / np.abs(t_ref))) * 100.0
     score = -(mae + NEG_PENALTY_W * neg)
 
     p_str = ', '.join(f'{v:.8g}' for v in params_opt)
     print(f'  [result] MAE={mae:.6f} Ha  rel={rel:.5f}%  neg_part={neg:.4f} Ha  '
-          f'score={score:.6f}  p*=[{p_str}]  iters={best.nit}')
+          f'test_rel={rel_test:.5f}%  score={score:.6f}  p*=[{p_str}]  '
+          f'iters={best.nit}')
     return score, {'params_opt': params_opt.tolist(), 'mae': mae,
-                   'rel_pct': rel, 'neg_part': neg}
+                   'rel_pct': rel, 'neg_part': neg,
+                   'mae_test': mae_test, 'rel_pct_test': rel_test}
 
 
 @cordel.evolve

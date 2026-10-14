@@ -255,6 +255,7 @@ def precompute_ke_1d_reference(
     n_potentials: int = 100,
     n_grid: int = 500,
     seed: int = 0,
+    n_test: int = 0,
 ) -> dict:
     """Precompute exact 1D box densities and kinetic energies."""
     import jax
@@ -271,11 +272,12 @@ def precompute_ke_1d_reference(
 
     densities, grads, laps, t_ref, potentials = [], [], [], [], []
 
-    print(f'Precomputing {n_potentials} 1D references '
-          f'(N={n_electrons}, grid={n_grid}, sine basis={n_basis}, '
+    print(f'Precomputing {n_potentials + n_test} 1D references '
+          f'({n_potentials} train, {n_test} test, N={n_electrons}, '
+          f'grid={n_grid}, sine basis={n_basis}, '
           f'well depth [{depth_lo:.0f}, {depth_hi:.0f}])...')
 
-    for _ in range(n_potentials):
+    for _ in range(n_potentials + n_test):
         a = rng.uniform(depth_lo, depth_hi, size=3)
         b = rng.uniform(0.4, 0.6, size=3)
         c = rng.uniform(0.03, 0.1, size=3)
@@ -296,19 +298,27 @@ def precompute_ke_1d_reference(
         t_ref.append(0.5 * float(np.sum((coeff ** 2)
                                         * ((k[:, None] * np.pi) ** 2))))
 
-    print(f'  mean exact T = {np.mean(t_ref):.6f} Ha')
+    print(f'  mean exact T = {np.mean(t_ref[n_test:]):.6f} Ha')
 
-    return {
-        'densities': densities,
-        'grads': grads,
-        'laps': laps,
-        'potentials': potentials,
+    out = {
+        'densities': densities[n_test:],
+        'grads': grads[n_test:],
+        'laps': laps[n_test:],
+        'potentials': potentials[n_test:],
         'x': x,
-        'T_ref': t_ref,
+        'T_ref': t_ref[n_test:],
         'dx': dx,
         'n_electrons': n_electrons,
         'n_grid': n_grid,
     }
+    if n_test:
+        out['test'] = {
+            'densities': densities[:n_test],
+            'grads': grads[:n_test],
+            'laps': laps[:n_test],
+            'T_ref': t_ref[:n_test],
+        }
+    return out
 
 
 KE_SEEDS_1D = [
@@ -397,6 +407,7 @@ def run_ke_1d(
     n_potentials: int = 100,
     n_grid: int = 500,
     seed: int = 0,
+    n_test: int = 0,
     timeout_seconds: int = 120,
     enhancement: bool = False,
     unconstrained: bool = False,
@@ -419,6 +430,7 @@ def run_ke_1d(
         n_potentials=n_potentials,
         n_grid=n_grid,
         seed=seed,
+        n_test=n_test,
     )
     if unconstrained:
         data['scale_penalty_w'] = 0.0
@@ -434,6 +446,7 @@ def run_ke_1d(
                 'n_potentials': n_potentials,
                 'n_grid': n_grid,
                 'seed': seed,
+                'n_test': n_test,
                 'enhancement': enhancement,
                 'unconstrained': unconstrained,
             }, f, indent=2)
@@ -876,6 +889,10 @@ def cli() -> None:
                         help='Grid points in the 1D box (ke, default: 500)')
     parser.add_argument('--seed', type=int, default=0,
                         help='RNG seed for reference potentials (ke, default: 0)')
+    parser.add_argument('--n-test', type=int, default=0,
+                        help='Held-out reference potentials, fitted on none and '
+                             'reported alongside the training error (ke, '
+                             'default: 0 = no split)')
     parser.add_argument('--ke-unconstrained', action='store_true',
                         help='drop the scaling-homogeneity penalty from the '
                              'scorer, so nothing constrains the functional '
@@ -983,6 +1000,7 @@ def cli() -> None:
             n_potentials=args.n_potentials,
             n_grid=args.n_grid,
             seed=args.seed,
+            n_test=args.n_test,
             timeout_seconds=args.timeout,
             enhancement=args.ke_enhancement,
             unconstrained=args.ke_unconstrained,

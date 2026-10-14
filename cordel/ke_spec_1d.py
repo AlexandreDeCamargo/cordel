@@ -102,6 +102,16 @@ def evaluate(ke_func, data: dict) -> tuple:
             params_opt = snapped
 
     t_pred, neg = _predict_energies(ke_func, params_opt, densities, grads, laps, dx)
+    test = data.get('test')
+    if test:
+        t_test, _ = _predict_energies(ke_func, params_opt, test['densities'],
+                                     test['grads'], test['laps'], dx)
+        r_test = np.asarray(test['T_ref'], dtype=np.float64)
+        mae_test = float(np.mean(np.abs(t_test - r_test)))
+        rel_test = float(np.mean(np.abs(t_test - r_test)
+                                 / np.abs(r_test))) * 100.0
+    else:
+        mae_test = rel_test = float('nan')
     mae = float(np.mean(np.abs(t_pred - t_ref)))
     rel = float(np.mean(np.abs(t_pred - t_ref) / np.abs(t_ref))) * 100.0
     pen = _scale_residual(ke_func, params_opt, a_probe, b_probe, c_probe)
@@ -109,9 +119,10 @@ def evaluate(ke_func, data: dict) -> tuple:
 
     p_str = ', '.join(f'{v:.8g}' for v in params_opt)
     print(f'  [result] MAE={mae:.6f} Ha  rel={rel:.5f}%  scale_viol={pen:.4f}  '
-          f'neg_part={neg:.4f} Ha  score={score:.6f}  p*=[{p_str}]  iters={best.nit}')
+          f'neg_part={neg:.4f} Ha  test_rel={rel_test:.5f}%  score={score:.6f}  p*=[{p_str}]  iters={best.nit}')
     return score, {'params_opt': params_opt.tolist(), 'mae': mae, 'scale_viol': pen,
-                   'neg_part': neg, 'rel_pct': rel}
+                   'neg_part': neg, 'rel_pct': rel,
+                   'mae_test': mae_test, 'rel_pct_test': rel_test}
 
 
 @cordel.evolve
