@@ -12,6 +12,7 @@ dependencies = [
     "numpy",
     "scipy",
     "pyscf",
+    "jax",
 ]
 
 [project.optional-dependencies]
