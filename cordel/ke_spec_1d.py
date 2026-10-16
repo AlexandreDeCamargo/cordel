@@ -58,6 +58,21 @@ def _scale_residual(ke_func, params, a, b, c):
     return float(np.mean(out))
 
 
+def _used_params(func, params, n, dn, d2n):
+    base = np.asarray(func(n, dn, d2n, np.asarray(params, dtype=np.float64)),
+                      dtype=np.float64) * np.ones_like(n)
+    used = []
+    for i in range(len(params)):
+        q = np.array(params, dtype=np.float64)
+        q[i] += 1.0
+        try:
+            trial = np.asarray(func(n, dn, d2n, q), dtype=np.float64) * np.ones_like(n)
+            used.append(not np.allclose(trial, base))
+        except Exception:
+            used.append(True)
+    return used
+
+
 @cordel.run
 def evaluate(ke_func, data: dict) -> tuple:
     densities = data['densities']
@@ -120,9 +135,17 @@ def evaluate(ke_func, data: dict) -> tuple:
     p_str = ', '.join(f'{v:.8g}' for v in params_opt)
     print(f'  [result] MAE={mae:.6f} Ha  rel={rel:.5f}%  scale_viol={pen:.4f}  '
           f'neg_part={neg:.4f} Ha  test_rel={rel_test:.5f}%  score={score:.6f}  p*=[{p_str}]  iters={best.nit}')
+    used = _used_params(ke_func, params_opt, densities[0], grads[0], laps[0])
+    fitted = ', '.join(f'{v:.4g}' if u else 'unused'
+                       for v, u in zip(params_opt, used))
+    feedback = (f'score={score:.4g}  relative error={rel:.4g}%  '
+                f'held-out error={rel_test:.4g}%  '
+                f'scaling violation={pen:.2g}  negative part={neg:.2g}  '
+                f'fitted params=[{fitted}]')
     return score, {'params_opt': params_opt.tolist(), 'mae': mae, 'scale_viol': pen,
                    'neg_part': neg, 'rel_pct': rel,
-                   'mae_test': mae_test, 'rel_pct_test': rel_test}
+                   'mae_test': mae_test, 'rel_pct_test': rel_test,
+                   'feedback': feedback}
 
 
 @cordel.evolve

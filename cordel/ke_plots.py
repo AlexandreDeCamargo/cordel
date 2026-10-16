@@ -174,6 +174,7 @@ def plot_run(run_dir, n_show=3):
         n_potentials=settings['n_potentials'],
         n_grid=settings['n_grid'],
         seed=settings['seed'],
+        n_test=settings.get('n_test', 0),
     )
     ef = bool(settings.get('enhancement', False))
     seed_func = _make_func(seed['func_str'], seed['params_opt'], ef)

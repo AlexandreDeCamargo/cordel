@@ -54,6 +54,21 @@ def _predict_energies(ef_func, params, densities, grads, laps, dx):
             float(np.mean(negative)))
 
 
+def _used_params(func, params, n, dn, d2n):
+    base = np.asarray(func(n, dn, d2n, np.asarray(params, dtype=np.float64)),
+                      dtype=np.float64) * np.ones_like(n)
+    used = []
+    for i in range(len(params)):
+        q = np.array(params, dtype=np.float64)
+        q[i] += 1.0
+        try:
+            trial = np.asarray(func(n, dn, d2n, q), dtype=np.float64) * np.ones_like(n)
+            used.append(not np.allclose(trial, base))
+        except Exception:
+            used.append(True)
+    return used
+
+
 @cordel.run
 def evaluate(ef_func, data: dict) -> tuple:
     densities = data['densities']
@@ -109,9 +124,17 @@ def evaluate(ef_func, data: dict) -> tuple:
     print(f'  [result] MAE={mae:.6f} Ha  rel={rel:.5f}%  neg_part={neg:.4f} Ha  '
           f'test_rel={rel_test:.5f}%  score={score:.6f}  p*=[{p_str}]  '
           f'iters={best.nit}')
+    s_r, q_r, k_r = _reduced(densities[0], grads[0], laps[0])
+    used = _used_params(ef_func, params_opt, s_r, q_r, k_r)
+    fitted = ', '.join(f'{v:.4g}' if u else 'unused'
+                       for v, u in zip(params_opt, used))
+    feedback = (f'score={score:.4g}  relative error={rel:.4g}%  '
+                f'held-out error={rel_test:.4g}%  '
+                f'negative part={neg:.2g}  fitted params=[{fitted}]')
     return score, {'params_opt': params_opt.tolist(), 'mae': mae,
                    'rel_pct': rel, 'neg_part': neg,
-                   'mae_test': mae_test, 'rel_pct_test': rel_test}
+                   'mae_test': mae_test, 'rel_pct_test': rel_test,
+                   'feedback': feedback}
 
 
 @cordel.evolve
