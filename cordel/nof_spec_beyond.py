@@ -37,7 +37,7 @@ def _used_params(g_func, params, cols, live, pred):
 def evaluate(g_func, data: dict) -> tuple:
     from scipy.optimize import minimize
 
-    params_init = np.zeros(16)
+    params_init = np.zeros(5)
     params_init[0] = 1.0
     n_restarts = 16
     powell = {'maxiter': 4000, 'xtol': 1e-8, 'ftol': 1e-8}

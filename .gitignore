@@ -13,7 +13,7 @@ fir_results/
 old_nof_results/
 results_nof_h2_*/
 plots_paper/
-
+results_ke_1d/
 # paper figures (bespoke, not part of the framework)
 /plot_n2_form_sdp.py
 /plot_n2_form_transfer.py

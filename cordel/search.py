@@ -281,10 +281,12 @@ NOF_BEYOND_PROMPT_DOCSTRING = (
     'four indicator arrays tJ, tK, tL, tQ that are 1 on the rows of one channel and '
     '0 elsewhere. Return ONE array of the same shape. Scored by the relative error '
     'of each channel plus the error of a hidden linear total over all rows of a '
-    'sample; params[0..15] are fitted automatically. On tJ, tK and tL rows only a and '
+    'sample; params[0..4] are fitted automatically. On tJ, tK and tL rows only a and '
     'b are set and the targets vanish as a*b goes to zero; on tQ rows all of '
-    'a, b, c, d, u, v, w are set. Fractional powers are worth trying. Guard divisions '
-    'and roots (e.g. np.sqrt(np.maximum(a * b, 0.0))).'
+    'a, b, c, d, u, v, w are set and u, v, w may be NEGATIVE, so a fractional power '
+    'of them is undefined and discards the candidate; use them linearly or multiply '
+    'them by a power of the occupations. Fractional powers of the occupations are '
+    'worth trying. Guard divisions and roots (e.g. np.sqrt(np.maximum(a * b, 0.0))).'
 )
 
 NOF_BEYOND_SYSTEM_PROMPT = (
@@ -300,21 +302,21 @@ NOF_BEYOND_SYSTEM_PROMPT = (
     "quantities of the same row, any of which may be NEGATIVE. This target "
     "vanishes as a*b*c*d goes to zero.\n\n"
     "Because u, v and w may be negative, a fractional power of them is undefined "
-    "and the whole candidate is discarded. Use them linearly, or inside "
-    "np.abs(...), or multiply them by a power of the occupations; never write "
-    "u ** params[k], np.power(v, params[k]) or np.sqrt(w).\n\n"
+    "and the whole candidate is discarded. Use them linearly, or multiply them "
+    "by a power of the occupations; never write u ** params[k], "
+    "np.power(v, params[k]) or np.sqrt(w).\n\n"
     "Each earlier version has a docstring with its results: the score (higher is "
     "better, 0 is perfect), the relative error of each of the four channels, the "
     "error of the total, and the fitted value of every parameter it uses.\n\n"
     "How params work:\n"
-    "- params[0] to params[15] are sixteen free constants, fitted automatically to "
+    "- params[0] to params[4] are five free constants, fitted automatically to "
     "minimise the error. Write the shape of the function; all numeric coefficients "
     "must come from params.\n"
     "- A parameter can appear anywhere, including as an exponent.\n"
     "- Each index is one independent constant. Reusing an index in two terms forces "
     "them to share one value; use different indices for terms that should vary "
     "independently.\n"
-    "- Only params[0] to params[15] exist. Writing params[16] or beyond raises "
+    "- Only params[0] to params[4] exist. Writing params[5] or beyond raises "
     "an IndexError and the candidate is discarded.\n\n"
     "First write a short diagnosis in plain prose, 2-4 sentences: which channel has "
     "the largest error, what the fitted parameters suggest, and the single change "
@@ -328,7 +330,8 @@ NOF_BEYOND_SYSTEM_PROMPT = (
     "- Guard divisions and roots, e.g. np.sqrt(np.maximum(a * b, 0.0)).\n\n"
     "Hints about the search space, not the answer:\n"
     "- The four channels need not share a functional form.\n"
-    "- Fractional powers are worth trying, not only polynomials."
+    "- Fractional powers of the occupations a, b, c, d are worth trying, not "
+    "only polynomials; u, v and w stay linear."
 )
 
 NOF_INTER_AB_PROMPT_DOCSTRING = (

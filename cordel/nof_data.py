@@ -663,6 +663,10 @@ def precompute_nof_reference(
 
 
 def stack_systems(systems):
+    if systems[0].get('beyond'):
+        if len(systems) > 1:
+            raise ValueError('--nof-beyond fits one molecule at a time')
+        return systems[0]
     stacked = {
         'features': np.vstack([s['features'] for s in systems]),
         'targets': np.vstack([s['targets'] for s in systems]),
@@ -683,10 +687,6 @@ def stack_systems(systems):
         'geo_system': np.concatenate([np.full(len(s['e_fci']), i)
                                       for i, s in enumerate(systems)]),
     })
-    if systems[0].get('beyond'):
-        if len(systems) > 1:
-            raise ValueError('--nof-beyond fits one molecule at a time')
-        return systems[0]
     if systems[0].get('quad'):
         offsets = np.cumsum([0] + [len(s['e_fci']) for s in systems[:-1]])
         return {
