@@ -11,8 +11,8 @@ def _predict(g_func, params, cols, live):
 
 
 def _errors(pred, targets, masks, scales):
-    return np.array([np.mean(np.abs(pred[m] - targets[m])) / s
-                     for m, s in zip(masks, scales)])
+    return np.array([np.mean(np.abs(pred[m] - targets[m])) / s if s > 0.0 and m.any()
+                     else 0.0 for m, s in zip(masks, scales)])
 
 
 def _total_error(pred, data, e_scale):
@@ -48,7 +48,7 @@ def evaluate(g_func, data: dict) -> tuple:
     live = np.asarray(data['live'], dtype=bool)
     scales = np.asarray(data['scales'], dtype=np.float64)
     e_scale = float(data['e_scale'])
-    masks = [(fam == k) & live for k in range(4)]
+    masks = [(fam == k) & live for k in range(len(scales))]
     cols = [feats[:, k] for k in range(feats.shape[1])]
     rng = np.random.default_rng(0)
 
@@ -79,7 +79,8 @@ def evaluate(g_func, data: dict) -> tuple:
     score = -(err + total)
     used = _used_params(g_func, params_opt, cols, live, pred)
 
-    blocks = ('channel errors J/K/L/4-index=['
+    labels = ('J', 'K', 'L', '4-index', 'Jx', 'Kx', 'Lx')
+    blocks = ('channel errors ' + '/'.join(labels[:len(per_block)]) + '=['
               + ', '.join(f'{v:.4f}' for v in per_block) + ']')
     p_str = ', '.join(f'{v:.8g}' for v in params_opt)
     print(f'  [result] rel_err={err:.6f}  {blocks}  energy error={total:.4f}  '
@@ -94,9 +95,11 @@ def evaluate(g_func, data: dict) -> tuple:
 
 @cordel.evolve
 def g(a: np.ndarray, b: np.ndarray, c: np.ndarray, d: np.ndarray,
-      u: np.ndarray, v: np.ndarray, w: np.ndarray,
+      u: np.ndarray, v: np.ndarray, w: np.ndarray, s: np.ndarray,
       tJ: np.ndarray, tK: np.ndarray, tL: np.ndarray, tQ: np.ndarray,
       params: np.ndarray) -> np.ndarray:
     ab = a * b
-    return (tJ * params[0] * ab + tK * params[1] * ab
-            + tL * params[2] * np.sqrt(np.maximum(ab, 0.0)) + tQ * params[3] * u)
+    return (s * (tJ * params[0] * ab + tK * params[1] * ab
+                 + tL * params[2] * np.sqrt(np.maximum(ab, 0.0)))
+            + (1.0 - s) * (tJ + tK + tL) * params[3] * ab
+            + tQ * params[4] * u)

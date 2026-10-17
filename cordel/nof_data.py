@@ -310,16 +310,17 @@ def _beyond_rows(n_data, rdm2, pairs, ints):
     ngeo, norb = n_data.shape
     eri = np.array([m['eri'] for m in ints])
     hdiag = np.array([np.diag(m['h1']) for m in ints])
+    kmat = exchange_matrices(ints)
     delta = 0.5 * rdm2 - 0.5 * _hf_rdm2(n_data)
     same = _same_matrix(norb, pairs)
     signs, _ = _signs_and_anchors(n_data, rdm2, pairs)
     z = np.zeros(ngeo)
     feats, targ, wts, fam, geo = [], [], [], [], []
 
-    def push(f, t, w, k):
+    def push(f, t, w, k, s_flag):
         ind = np.zeros((ngeo, 4))
-        ind[:, k] = 1.0
-        feats.append(np.column_stack(f + [ind]))
+        ind[:, k if k < 4 else k - 4] = 1.0
+        feats.append(np.column_stack(f + [np.full(ngeo, s_flag), ind]))
         targ.append(t)
         wts.append(w)
         fam.append(np.full(ngeo, k))
@@ -327,24 +328,26 @@ def _beyond_rows(n_data, rdm2, pairs, ints):
 
     for p in range(norb):
         for q in range(p + 1, norb):
-            if same[p, q] <= 0.5:
-                continue
+            intra = same[p, q] > 0.5
+            off = 0 if intra else 4
+            s_flag = 1.0 if intra else 0.0
+            cpl = z if intra else _inter_coupling(kmat, n, pairs, p, q)
             first = n[:, p] >= n[:, q]
             a = np.where(first, n[:, p], n[:, q])
             b = np.where(first, n[:, q], n[:, p])
             ls = signs[:, p] * signs[:, q]
-            push([a, b, z, z, z, z, z], delta[:, p, p, q, q],
-                 2.0 * eri[:, p, p, q, q], 0)
-            push([a, b, z, z, z, z, z], delta[:, p, q, q, p],
-                 2.0 * eri[:, p, q, q, p], 1)
-            push([a, b, z, z, z, z, z], delta[:, p, q, p, q] * ls,
-                 2.0 * eri[:, p, q, p, q] * ls, 2)
+            push([a, b, cpl, z, z, z, z], delta[:, p, p, q, q],
+                 2.0 * eri[:, p, p, q, q], 0 + off, s_flag)
+            push([a, b, cpl, z, z, z, z], delta[:, p, q, q, p],
+                 2.0 * eri[:, p, q, q, p], 1 + off, s_flag)
+            push([a, b, cpl, z, z, z, z], delta[:, p, q, p, q] * ls,
+                 2.0 * eri[:, p, q, p, q] * ls, 2 + off, s_flag)
 
     for p, q, s, t in _quad_keys(norb, pairs):
         push([n[:, p], n[:, q], n[:, s], n[:, t],
               eri[:, p, q, s, t], eri[:, p, t, s, q],
               hdiag[:, p] + hdiag[:, s] - hdiag[:, q] - hdiag[:, t]],
-             0.5 * rdm2[:, p, q, s, t], 4.0 * eri[:, p, q, s, t], 3)
+             0.5 * rdm2[:, p, q, s, t], 4.0 * eri[:, p, q, s, t], 3, 0.0)
 
     return (np.vstack(feats), np.concatenate(targ), np.concatenate(wts),
             np.concatenate(fam).astype(int), np.concatenate(geo))
@@ -528,17 +531,19 @@ def precompute_nof_reference(
     if beyond:
         b_feats, b_targets, b_weight, b_fam, b_geo = _beyond_rows(n_data, rdm2, pairs, ints)
         b_live = np.prod(np.maximum(b_feats[:, :2], 0.0), axis=1) ** 0.5 > live_tol
-        b_live |= b_feats[:, 10] > 0.5
+        b_live |= b_feats[:, 11] > 0.5
         e_base = energies(ints, n_data, functional_rdm2(
             n_data, np.zeros((0, 3)), np.zeros(0, dtype=int), np.zeros(0)))
         b_scales = np.array([float(np.mean(np.abs(b_targets[(b_fam == k) & b_live])))
-                             for k in range(4)])
+                             if ((b_fam == k) & b_live).any() else 0.0
+                             for k in range(7)])
         b_scales = np.maximum(b_scales, 1e-2 * b_scales.max())
         e_scale = float(np.mean(np.abs(e_base - e_fci)))
         exact = e_base + np.bincount(b_geo, weights=b_targets * b_weight,
                                      minlength=len(e_base))
         print(f'  beyond-JKL rows={len(b_targets)} '
-              f'(J/K/L/4-index {[int((b_fam == k).sum()) for k in range(4)]}); '
+              f'(intra J/K/L, 4-index, inter J/K/L '
+              f'{[int((b_fam == k).sum()) for k in range(7)]}); '
               f'mean field misses {e_scale * 1e3:.1f} mHa, all four channels exact '
               f'leaves {np.abs(exact - e_fci).max() * 1e3:.1f} mHa at worst')
         return {
@@ -616,20 +621,24 @@ def precompute_nof_reference(
         print(f'  inter-pair rows={len(x_feats)} ({int(all_live[len(s_feats):].sum())} live), '
               f'fitted through the energy; mean-field energy misses '
               f'{np.mean(np.abs(e_base - e_fci)) * 1e3:.1f} mHa on average')
+        all_sign = np.concatenate([s_ls, np.ones(len(x_ids))])
         extra = {
             'inter': True,
             'live': all_live,
             'geo': all_geo,
             'jkl_int': _row_integrals(ints, all_ids, all_geo, norb),
-            'sign': np.concatenate([s_ls, np.ones(len(x_ids))]),
+            'sign': all_sign,
             'e_base': e_base,
             'e_fci': np.asarray(e_fci, dtype=np.float64),
+            'full_features': features,
+            'full_pair_ids': all_ids,
+            'full_ls_sign': all_sign,
+            'full_geo': all_geo,
         }
         targets = np.vstack([s_targets, x_targets])
         pair_ids = all_ids
 
     out = {
-        **extra,
         'features': features,
         'anchors': anchors,
         'n_data': n_data,
@@ -652,6 +661,7 @@ def precompute_nof_reference(
         'live_tol': live_tol,
         'use_mom': use_mom,
         'pairs': pairs,
+        **extra,
     }
     if 'jkl_int' not in out:
         out['jkl_int'] = _row_integrals(ints, pair_ids, geo, norb)

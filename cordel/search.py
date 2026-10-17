@@ -276,29 +276,102 @@ NOF_AB_SYSTEM_PROMPT = (
     "- Fractional powers are worth trying, not only polynomials."
 )
 
+NOF_API_PROMPT_DOCSTRING = (
+    'Vectorized function of arrays a, b in [0, 1] with a >= b, returning a tuple '
+    'of three arrays (J, K, L) of the same shape. params[0..4] are fitted '
+    'automatically. Scored by the mean relative error of the three outputs. Two '
+    'physical conditions are checked on the 2-RDM rebuilt from them: the trace '
+    'must equal N(N-1), and the matrix must be positive semidefinite. A '
+    'candidate that is not positive semidefinite is rejected outright, not '
+    'penalised. All three targets vanish as a*b goes to zero. Fractional powers '
+    'are worth trying. Guard divisions and roots '
+    '(e.g. np.sqrt(np.maximum(a * b, 0.0))).'
+)
+
+NOF_API_SYSTEM_PROMPT = (
+    "You will be shown Python code ending with an incomplete function that maps "
+    "two numpy arrays (a, b) and a parameter vector params to a tuple of three "
+    "output arrays (J, K, L). Each earlier version has a docstring with its "
+    "results: the score (higher is better, 0 is perfect), the relative error of "
+    "each of the three outputs, an inequality penalty, the trace error, the "
+    "most negative eigenvalue, and the fitted value of every parameter it "
+    "uses.\n\n"
+    "What is being scored:\n"
+    "- a and b are per-spin natural occupation numbers of two orbitals in the "
+    "same electron pair, sorted so a >= b.\n"
+    "- The three outputs are cumulant blocks of a two-electron reduced density "
+    "matrix: J is the ppqq (direct) block, K is pqqp (exchange), L is pqpq "
+    "(transfer).\n"
+    "- They are placed into a 2-RDM D, which must satisfy two conditions: its "
+    "trace equals N(N-1) for N electrons, and it is positive semidefinite.\n"
+    "- POSITIVE SEMIDEFINITENESS IS A HARD GATE. A candidate whose D has a "
+    "negative eigenvalue scores -inf and is discarded whatever its fit error. "
+    "If a version reports 'REJECTED: D not positive semidefinite', its shape is "
+    "unusable and must be changed, not merely rescaled.\n"
+    "- A sufficient way to stay inside the gate is to keep the 2x2 sector "
+    "spanned by each orbital pair non-negative, which requires J*K >= L**2 "
+    "pointwise with J and K of opposite sign to each other as the targets "
+    "demand.\n\n"
+    "How params work:\n"
+    "- params[0] to params[4] are five free constants, fitted automatically to "
+    "minimise the error. Write the shape of the function; all numeric "
+    "coefficients must come from params.\n"
+    "- A parameter can appear anywhere, including as an exponent, e.g. "
+    "a ** params[2].\n"
+    "- Each index is one independent constant. Reusing an index in two terms "
+    "forces them to share one value; use different indices for terms that "
+    "should vary independently.\n"
+    "- Only params[0] to params[4] exist.\n\n"
+    "First write a short diagnosis in plain prose, 2-4 sentences: which output "
+    "has the largest error, whether the previous version was rejected and why, "
+    "what the fitted parameters suggest (a parameter fitted to about zero marks "
+    "a term that does nothing), and the single change you will make.\n\n"
+    "Then give the function body in one ```python block that starts at the "
+    "beginning of a line, not indented and not inside a list. Write only "
+    "executable statements and a return: no def line, docstring, or comments.\n\n"
+    "Rules for the code:\n"
+    "- a and b are arrays in [0, 1] with a >= b on every row; return a tuple of "
+    "exactly three arrays, each the same shape as a.\n"
+    "- Use np (numpy) operations only.\n"
+    "- Guard divisions and roots, e.g. np.sqrt(np.maximum(a * b, 0.0)).\n\n"
+    "Hints about the search space, not the answer:\n"
+    "- All three targets vanish as a*b goes to zero.\n"
+    "- Fractional powers are worth trying, not only polynomials.\n"
+    "- On some datasets a and b are complementary, a + b = 1 on every row; when "
+    "the fitted exponents of J and K come out nearly equal this is worth "
+    "exploiting, because the three targets then depend on one variable only."
+)
+
 NOF_BEYOND_PROMPT_DOCSTRING = (
-    'Vectorized function of arrays a, b, c, d in [0, 1], real arrays u, v, w, and '
+    'Vectorized function of arrays a, b, c, d in [0, 1], real arrays u, v, w, a flag '
+    's that is 1 when the two orbitals share a geminal and 0 when they do not, and '
     'four indicator arrays tJ, tK, tL, tQ that are 1 on the rows of one channel and '
     '0 elsewhere. Return ONE array of the same shape. Scored by the relative error '
     'of each channel plus the error of a hidden linear total over all rows of a '
-    'sample; params[0..4] are fitted automatically. On tJ, tK and tL rows only a and '
-    'b are set and the targets vanish as a*b goes to zero; on tQ rows all of '
-    'a, b, c, d, u, v, w are set and u, v, w may be NEGATIVE, so a fractional power '
-    'of them is undefined and discards the candidate; use them linearly or multiply '
-    'them by a power of the occupations. Fractional powers of the occupations are '
-    'worth trying. Guard divisions and roots (e.g. np.sqrt(np.maximum(a * b, 0.0))).'
+    'sample; params[0..4] are fitted automatically. On tJ, tK and tL rows only a, b '
+    'and c are set and the targets vanish as a*b goes to zero; c is 0 when s = 1 and '
+    'is the share of exchange running between the two geminals when s = 0. On tQ '
+    'rows all of a, b, c, d, u, v, w are set and u, v, w may be NEGATIVE, so a '
+    'fractional power of them is undefined and discards the candidate; use them '
+    'linearly or multiply them by a power of the occupations. Fractional powers of '
+    'the occupations are worth trying. Guard divisions and roots (e.g. '
+    'np.sqrt(np.maximum(a * b, 0.0))).'
 )
 
 NOF_BEYOND_SYSTEM_PROMPT = (
     "You will be shown Python code ending with an incomplete function that maps "
-    "eleven numpy arrays and a parameter vector params to ONE output array. The "
+    "twelve numpy arrays and a parameter vector params to ONE output array. The "
     "rows come from four different channels; tJ, tK, tL and tQ are indicators that "
     "are 1 on the rows of their channel and 0 on every other row, so a natural "
     "shape is tJ * (...) + tK * (...) + tL * (...) + tQ * (...).\n\n"
     "What each channel sees:\n"
-    "- tJ, tK, tL rows: only a and b are set, both in [0, 1] with a >= b; c, d, u, "
-    "v, w are zero. These three targets vanish as a*b goes to zero.\n"
-    "- tQ rows: a, b, c, d are four occupations in [0, 1] and u, v, w are real "
+    "- tJ, tK, tL rows: a and b are set, both in [0, 1] with a >= b, and d, u, v, w "
+    "are zero. s is 1 when the two orbitals share a geminal and 0 when they sit in "
+    "different ones; c is 0 for s = 1 and is the share of exchange running between "
+    "the two geminals, in [0, 1], for s = 0. The same three targets are scored "
+    "separately for s = 1 and s = 0, so the two regimes may need different laws. "
+    "These targets vanish as a*b goes to zero.\n"
+    "- tQ rows: s is 0, a, b, c, d are four occupations in [0, 1] and u, v, w are real "
     "quantities of the same row, any of which may be NEGATIVE. This target "
     "vanishes as a*b*c*d goes to zero.\n\n"
     "Because u, v and w may be negative, a fractional power of them is undefined "
@@ -329,23 +402,26 @@ NOF_BEYOND_SYSTEM_PROMPT = (
     "- Use np (numpy) operations only.\n"
     "- Guard divisions and roots, e.g. np.sqrt(np.maximum(a * b, 0.0)).\n\n"
     "Hints about the search space, not the answer:\n"
-    "- The four channels need not share a functional form.\n"
+    "- The channels need not share a functional form, and the s = 1 and s = 0 "
+    "rows of J, K and L need not either.\n"
     "- Fractional powers of the occupations a, b, c, d are worth trying, not "
     "only polynomials; u, v and w stay linear."
 )
 
 NOF_INTER_AB_PROMPT_DOCSTRING = (
-    'Vectorized function of arrays a, b in [0, 1] with a >= b and s in {0, 1} '
-    'returning a tuple of three arrays of the same shape. Rows with s = 1 are scored by '
-    'relative error against three hidden targets; rows with s = 0 have no targets and '
-    'count only through a hidden linear total over all rows of the same sample; both '
-    'kinds count in an inequality penalty. params[0..7] are fitted automatically. The '
-    'three s = 1 targets vanish as a*b goes to zero. Fractional powers are worth trying. '
-    'Guard divisions and roots (e.g. np.sqrt(np.maximum(a * b, 0.0))).'
+    'Vectorized function of arrays a, b in [0, 1] with a >= b, c in [0, 1] and '
+    's in {0, 1} returning a tuple of three arrays of the same shape. s = 1 means the '
+    'two orbitals share a geminal and s = 0 means they do not; c is 0 when s = 1 and is '
+    'the share of exchange between the two geminals when s = 0. Both kinds of row are '
+    'scored by relative error against their own hidden targets, separately, and the '
+    's = 0 targets are far smaller than the s = 1 ones. All rows also enter a hidden '
+    'linear total and an inequality penalty. params[0..7] are fitted automatically. All '
+    'targets vanish as a*b goes to zero. Fractional powers are worth trying. Guard '
+    'divisions and roots (e.g. np.sqrt(np.maximum(a * b, 0.0))).'
 )
 
 NOF_INTER_AB_SYSTEM_PROMPT = (
-    'You will be shown Python code ending with an incomplete function that maps three numpy arrays (a, b, s) and a parameter vector params to a tuple of three output arrays. s is 1 on some rows and 0 on the others. On rows with s = 1 each output is compared with a hidden target. Rows with s = 0 have no targets of their own: all rows of the same sample, both kinds, are combined by a fixed hidden linear rule into one total, and that total is compared with its hidden reference. Each earlier version has a docstring with its results: the score (higher is better, 0 is perfect), the relative error of each of the three outputs on the s = 1 rows, the relative error of the totals, an inequality penalty, and the fitted value of every parameter it uses. When the rows come from several datasets the errors are listed per dataset, and one set of params must fit every dataset at once.\n'
+    'You will be shown Python code ending with an incomplete function that maps four numpy arrays (a, b, c, s) and a parameter vector params to a tuple of three output arrays. s is 1 when the two orbitals share a geminal and 0 when they sit in different ones, and c is 0 on the s = 1 rows and is the share of exchange running between the two geminals, in [0, 1], on the s = 0 rows. Both kinds of row have their own hidden targets and are scored separately, so the two regimes may need different laws; the s = 0 targets are far smaller than the s = 1 ones. All rows are also combined by a fixed hidden linear rule into one total, compared with its hidden reference. Each earlier version has a docstring with its results: the score (higher is better, 0 is perfect), the relative error of each of the three outputs on the s = 1 rows, the relative error of the totals, an inequality penalty, and the fitted value of every parameter it uses. When the rows come from several datasets the errors are listed per dataset, and one set of params must fit every dataset at once.\n'
     '\n'
     'How params work:\n'
     '- params[0] to params[7] are eight free constants, fitted automatically to minimise the error. Write the shape of the function; all numeric coefficients must come from params.\n'
@@ -358,7 +434,7 @@ NOF_INTER_AB_SYSTEM_PROMPT = (
     'Then give the function body in one ```python block that starts at the beginning of a line, not indented and not inside a list. Write only executable statements and a return: no def line, docstring, or comments.\n'
     '\n'
     'Rules for the code:\n'
-    '- a and b are arrays in [0, 1] with a >= b on every row and s is an array of 0 and 1; return a tuple of exactly three arrays, each the same shape as a.\n'
+    '- a and b are arrays in [0, 1] with a >= b on every row, c is in [0, 1] and s is an array of 0 and 1; return a tuple of exactly three arrays, each the same shape as a.\n'
     '- Use np (numpy) operations only; np.where(s > 0.5, x, y) selects by s.\n'
     '- Guard divisions and roots, e.g. np.sqrt(np.maximum(a * b, 0.0)).\n'
     '\n'
@@ -447,6 +523,7 @@ def run_nof(
     use_mom: bool = True,
     calc_dir: str | None = None,
     seed_set: str = 'strong',
+    prompt_set: str = 'default',
     energy_weight: float = 0.0,
     optimizer: str = 'Powell',
     full_d: bool = False,
@@ -538,10 +615,12 @@ def run_nof(
         prompt_docstring=(NOF_BEYOND_PROMPT_DOCSTRING if beyond else
                           NOF_QUAD_PROMPT_DOCSTRING if quad else
                           NOF_INTER_AB_PROMPT_DOCSTRING if inter else
+                          NOF_API_PROMPT_DOCSTRING if prompt_set == 'api' else
                           NOF_AB_PROMPT_DOCSTRING),
         system_prompt=(NOF_BEYOND_SYSTEM_PROMPT if beyond else
                        NOF_QUAD_SYSTEM_PROMPT if quad else
                        NOF_INTER_AB_SYSTEM_PROMPT if inter else
+                       NOF_API_SYSTEM_PROMPT if prompt_set == 'api' else
                        NOF_AB_SYSTEM_PROMPT),
     )
 
@@ -667,6 +746,9 @@ def cli() -> None:
                              'default: Powell)')
     parser.add_argument('--nof-full-d', action='store_true',
                         help='enforce the full D condition inside the fit, not only in the final polish (nof, default: off)')
+    parser.add_argument('--nof-prompt', choices=('default', 'api'), default='default',
+                        help='prompt wording for the J/K/L search (nof, default: default; '
+                             "'api' states the trace and positive-semidefinite conditions)")
     parser.add_argument('--nof-seeds', choices=sorted(NOF_SEED_SETS), default='strong',
                         help='strong: seed the islands with the known functional '
                              'form  |  minimal: start only from the dummy body so '
@@ -719,6 +801,7 @@ def cli() -> None:
         use_mom=not args.nof_no_mom,
         calc_dir=args.nof_data_dir,
         seed_set=args.nof_seeds,
+        prompt_set=args.nof_prompt,
         energy_weight=args.nof_energy_weight,
         optimizer=args.nof_optimizer,
         full_d=args.nof_full_d,

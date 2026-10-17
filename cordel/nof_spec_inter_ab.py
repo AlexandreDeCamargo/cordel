@@ -1,9 +1,9 @@
 import numpy as np
 
 
-def _predict(g_func, params, a, b, s, live):
+def _predict(g_func, params, a, b, c, s, live):
     with np.errstate(all='ignore'):
-        out = g_func(a, b, s, np.asarray(params, dtype=np.float64))
+        out = g_func(a, b, c, s, np.asarray(params, dtype=np.float64))
     if not isinstance(out, (tuple, list)) or len(out) != 3:
         raise ValueError('expected a tuple of three arrays')
     cols = []
@@ -22,6 +22,83 @@ def _bound_residual(pred, a, b):
     v1 = np.maximum(np.abs(lower) - upper, 0.0)
     v2 = np.maximum(np.abs(pred[:, 2]) - np.sqrt(np.maximum(ab, 0.0)), 0.0)
     return float(np.mean(v1 ** 2 + v2 ** 2))
+
+
+def _rows(g_func, params, feats):
+    with np.errstate(all='ignore'):
+        out = g_func(feats[:, 0], feats[:, 1], feats[:, 2], feats[:, 3],
+                     np.asarray(params, dtype=np.float64))
+    return np.column_stack([np.asarray(v, dtype=np.float64)
+                            * np.ones(len(feats)) for v in out])
+
+
+def _rdm2_batch(n_data, pred, pair_ids, ls, geo, norb):
+    idx = np.arange(norb)
+    p_, q_ = pair_ids // norb, pair_ids % norb
+    dj, dk, dl = pred[:, 0], pred[:, 1], pred[:, 2] * ls
+    ngeo = n_data.shape[0]
+    out = np.zeros((ngeo, norb, norb, norb, norb), dtype=np.float64)
+    pp, rr = idx[:, None], idx[None, :]
+    out[:, pp, pp, rr, rr] = n_data[:, :, None] * n_data[:, None, :]
+    out[:, pp, rr, rr, pp] -= 0.5 * (n_data[:, :, None] * n_data[:, None, :])
+    out[:, idx, idx, idx, idx] += 2.0 * (n_data / 2.0) * (1.0 - n_data / 2.0)
+    for x, y in ((p_, q_), (q_, p_)):
+        np.add.at(out, (geo, x, x, y, y), 2.0 * dj)
+        np.add.at(out, (geo, x, y, y, x), 2.0 * dk)
+        np.add.at(out, (geo, x, y, x, y), 2.0 * dl)
+    return out
+
+
+def _dmat(batch, norb):
+    ngeo = batch.shape[0]
+    m = batch.transpose(0, 1, 3, 2, 4).reshape(ngeo, norb * norb, norb * norb)
+    return 0.5 * (m + m.transpose(0, 2, 1))
+
+
+def _rdm2(n_data, pred, pair_ids, ls, geo, norb):
+    yield from _rdm2_batch(n_data, pred, pair_ids, ls, geo, norb)
+
+
+def _nrep(g_func, params, nrep):
+    trace_err, lam, bad = 0.0, 0.0, False
+    for info in nrep:
+        n_data = np.asarray(info['n_data'], dtype=np.float64)
+        feats = np.asarray(info['features'], dtype=np.float64)
+        pair_ids = np.asarray(info['pair_ids'], dtype=np.int64)
+        ls = np.asarray(info['ls_sign'], dtype=np.float64)
+        geo = np.asarray(info['geo'], dtype=np.int64)
+        ngeo, norb = n_data.shape
+        try:
+            sub = _rows(g_func, params, feats)
+        except Exception:
+            return np.inf, np.inf, True
+        ok = np.all(np.isfinite(sub), axis=1)
+        nelec = float(np.round(n_data[0].sum()))
+        target = nelec * (nelec - 1.0)
+        tol = max(1e-6, 1e-3 * abs(float(info.get('sdp_floor', 0.0))))
+        batch = _rdm2_batch(n_data, sub[ok], pair_ids[ok], ls[ok], geo[ok], norb)
+        te = float(np.sum((np.einsum('gppqq->g', batch) - target) ** 2))
+        w = np.linalg.eigvalsh(_dmat(batch, norb)).min(axis=1)
+        lm = float(np.maximum(-w, 0.0).sum())
+        worst = float((-w).max())
+        bad = bad or worst > tol
+        trace_err += te / ngeo
+        lam += lm / ngeo
+    return trace_err / len(nrep), lam / len(nrep), bad
+
+
+def _snap(params, tol=5e-3, max_denom=4):
+    out = []
+    for v in params:
+        v = float(v)
+        hit = v
+        for d in range(1, max_denom + 1):
+            c = round(v * d) / d
+            if abs(c - v) <= tol:
+                hit = c
+                break
+        out.append(hit)
+    return np.asarray(out, dtype=np.float64)
 
 
 def _errors(pred, targets, scales, masks):
@@ -43,13 +120,13 @@ def _total_errors(pred, data, geo_masks, e_scales):
                      for m, s in zip(geo_masks, e_scales)])
 
 
-def _used_params(g_func, params, a, b, s, live, pred):
+def _used_params(g_func, params, a, b, c, s, live, pred):
     used = []
     for i in range(len(params)):
         q = np.array(params, dtype=np.float64)
         q[i] += 1.0
         try:
-            used.append(not np.allclose(_predict(g_func, q, a, b, s, live), pred))
+            used.append(not np.allclose(_predict(g_func, q, a, b, c, s, live), pred))
         except Exception:
             used.append(True)
     return used
@@ -61,6 +138,7 @@ def evaluate(g_func, data: dict) -> tuple:
 
     params_init = np.array([1.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0])
     penalty_w = 10.0
+    snap_slack = 0.01
     n_restarts = 16
     powell = {'maxiter': 4000, 'xtol': 1e-8, 'ftol': 1e-8}
 
@@ -68,22 +146,28 @@ def evaluate(g_func, data: dict) -> tuple:
     targets = np.asarray(data['targets'], dtype=np.float64)
     scales = np.asarray(data['scales'], dtype=np.float64)
     system = np.asarray(data['system'])
-    a, b, s = feats[:, 0], feats[:, 1], feats[:, 3]
+    a, b, c, s = feats[:, 0], feats[:, 1], feats[:, 2], feats[:, 3]
     live = np.asarray(data['live'], dtype=bool)
     row_masks = [(system == k) & live for k in range(len(scales))]
     same_masks = [m & (s > 0.5) for m in row_masks]
+    inter_masks = [m & (s <= 0.5) for m in row_masks]
+    inter_scales = np.array([[float(np.mean(np.abs(targets[m][:, k]))) if m.any() else 0.0
+                              for k in range(3)] for m in inter_masks])
+    inter_scales = np.maximum(inter_scales, 1e-2 * inter_scales.max(axis=1, keepdims=True))
     geo_masks = [np.asarray(data['geo_system']) == k for k in range(len(scales))]
     e_scales = [np.mean(np.abs(data['e_base'][m] - data['e_fci'][m])) for m in geo_masks]
 
+    nrep = data.get('nrep')
     rng = np.random.default_rng(0)
 
     def loss(p):
         p = np.clip(p, -1e4, 1e4)
         try:
-            pred = _predict(g_func, p, a, b, s, live)
+            pred = _predict(g_func, p, a, b, c, s, live)
         except ValueError:
             return 1e10
         err = float(np.mean(_errors(pred, targets, scales, same_masks)))
+        err += float(np.mean(_errors(pred, targets, inter_scales, inter_masks)))
         total = float(np.mean(_total_errors(pred, data, geo_masks, e_scales)))
         return err + total + penalty_w * _violation(pred, a, b, row_masks)
 
@@ -97,14 +181,21 @@ def evaluate(g_func, data: dict) -> tuple:
     if polish.fun < best.fun:
         best = polish
     params_opt = np.clip(best.x, -1e4, 1e4)
+    snapped = _snap(params_opt)
+    if not np.array_equal(snapped, params_opt):
+        base = loss(params_opt)
+        if loss(snapped) <= base + snap_slack * abs(base):
+            params_opt = snapped
 
-    pred = _predict(g_func, params_opt, a, b, s, live)
+    pred = _predict(g_func, params_opt, a, b, c, s, live)
     per_block = _errors(pred, targets, scales, same_masks)
+    per_inter = _errors(pred, targets, inter_scales, inter_masks)
     totals = _total_errors(pred, data, geo_masks, e_scales)
-    err = float(np.mean(per_block))
+    err = float(np.mean(per_block)) + float(np.mean(per_inter))
     viol = _violation(pred, a, b, row_masks)
+    tr_err, lam, bad = (_nrep(g_func, params_opt, nrep) if nrep else (0.0, 0.0, False))
     score = -(err + float(np.mean(totals)) + penalty_w * viol)
-    used = _used_params(g_func, params_opt, a, b, s, live, pred)
+    used = _used_params(g_func, params_opt, a, b, c, s, live, pred)
 
     p_str = ', '.join(f'{v:.8g}' for v in params_opt)
     lists = ['[' + ', '.join(f'{v:.4f}' for v in row) + ']' for row in per_block]
@@ -114,15 +205,19 @@ def evaluate(g_func, data: dict) -> tuple:
         blocks = 'per dataset, output errors (s = 1 rows) and total error: ' + '  '.join(
             f'{i + 1} {row} {t:.4f}' for i, (row, t) in enumerate(zip(lists, totals)))
     print(f'  [result] rel_err={err:.6f}  {blocks}  '
-          f'bound_viol={viol:.4e}  score={score:.6f}  p*=[{p_str}]  iters={best.nit}')
+          f'bound_viol={viol:.4e}  trace_err={tr_err:.3e}  neg_eig={lam:.3e}  score={score:.6f}  p*=[{p_str}]  iters={best.nit}')
     fitted = ', '.join(f'{v:.4g}' if u else 'unused' for v, u in zip(params_opt, used))
     feedback = (f'score={score:.4g}  {blocks}  '
-                f'inequality penalty={viol:.2g}  fitted params=[{fitted}]')
+                f'inequality penalty={viol:.2g}  negative eigenvalue={lam:.2g}'
+                f'{"  (D not positive semidefinite)" if bad else ""}  '
+                f'fitted params=[{fitted}]')
     return score, {'params_opt': params_opt.tolist(), 'rel_err': err,
                    'per_block': per_block.tolist(), 'total_error': totals.tolist(),
-                   'bound_viol': viol, 'feedback': feedback}
+                   'bound_viol': viol, 'trace_err': tr_err, 'neg_eig': lam,
+                   'feedback': feedback}
 
 
 @cordel.evolve
-def g(a: np.ndarray, b: np.ndarray, s: np.ndarray, params: np.ndarray) -> tuple:
+def g(a: np.ndarray, b: np.ndarray, c: np.ndarray, s: np.ndarray,
+      params: np.ndarray) -> tuple:
     return (params[0] * a, params[1] * b, params[2] * (a + b))
