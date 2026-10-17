@@ -191,6 +191,7 @@ def evaluate(g_func, data: dict) -> tuple:
     snap_slack = 0.01
     method = str(data.get('optimizer', 'Powell'))
     full_d = bool(data.get('full_d', False))
+    soft_d = bool(data.get('soft_d', False))
     xkey, fkey = (('xatol', 'fatol') if method == 'Nelder-Mead'
                   else ('xtol', 'ftol'))
     psd_polish = {'maxiter': 200, xkey: 1e-6, fkey: 1e-6}
@@ -252,7 +253,7 @@ def evaluate(g_func, data: dict) -> tuple:
     e_err = _energy_error(pred, data, e_scale)
     score = -(err + penalty_w * viol + trace_w * tr_err + lam_w * lam
               + energy_w * e_err)
-    if bad:
+    if bad and not soft_d:
         score = -np.inf
     used = _used_params(g_func, params_opt, a, b, pred)
 
@@ -266,10 +267,11 @@ def evaluate(g_func, data: dict) -> tuple:
     print(f'  [result] rel_err={err:.6f}  {blocks}  '
           f'bound_viol={viol:.4e}  trace_err={tr_err:.3e}  neg_eig={lam:.3e}  score={score:.6f}  p*=[{p_str}]  iters={best.nit}')
     fitted = ', '.join(f'{v:.4g}' if u else 'unused' for v, u in zip(params_opt, used))
+    note = ('  WARNING: D not positive semidefinite' if bad and soft_d
+            else '  REJECTED: D not positive semidefinite' if bad else '')
     feedback = (f'score={score:.4g}  {blocks}  '
                 f'inequality penalty={viol:.2g}  trace error={tr_err:.2g}  '
-                f'negative eigenvalue={lam:.2g}'
-                f'{"  REJECTED: D not positive semidefinite" if bad else ""}  '
+                f'negative eigenvalue={lam:.2g}{note}  '
                 f'fitted params=[{fitted}]')
     return score, {'params_opt': params_opt.tolist(), 'rel_err': err,
                    'per_block': per_block.tolist(), 'bound_viol': viol,

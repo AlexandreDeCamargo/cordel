@@ -14,6 +14,8 @@ old_nof_results/
 results_nof_h2_*/
 plots_paper/
 results_ke_1d/
+beyond_jkl/
+
 # paper figures (bespoke, not part of the framework)
 /plot_n2_form_sdp.py
 /plot_n2_form_transfer.py

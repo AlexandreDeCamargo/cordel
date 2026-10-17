@@ -276,6 +276,38 @@ NOF_AB_SYSTEM_PROMPT = (
     "- Fractional powers are worth trying, not only polynomials."
 )
 
+NOF_API_GATE_HARD = (
+    "- POSITIVE SEMIDEFINITENESS IS A HARD GATE. A candidate whose D has a "
+    "negative eigenvalue scores -inf and is discarded whatever its fit error. "
+    "If a version reports 'REJECTED: D not positive semidefinite', its shape is "
+    "unusable and must be changed, not merely rescaled.\n"
+)
+
+NOF_API_GATE_SOFT = (
+    "- Positive semidefiniteness is reported but not enforced. A candidate "
+    "whose D has a negative eigenvalue reports 'WARNING: D not positive "
+    "semidefinite' and keeps its score; treat it as a defect to remove, not a "
+    "disqualification.\n"
+)
+
+NOF_API_ENERGY = (
+    "- The score also contains the energy error: the J, K and L you return are "
+    "contracted with the Hamiltonian integrals to predict a total energy at "
+    "every geometry, and the mean absolute deviation from the reference energy "
+    "enters the score alongside the fit error. Reducing the three output errors "
+    "does not automatically reduce it; a shape can fit the targets well and "
+    "still predict a poor energy curve.\n"
+)
+
+NOF_API_DOC_SCORE = 'Scored by the mean relative error of the three outputs.'
+NOF_API_DOC_ENERGY = (' The score also includes the error of the total energy '
+                      'predicted from J, K and L.')
+NOF_API_DOC_GATE = ('A candidate that is not positive semidefinite is rejected '
+                    'outright, not penalised.')
+NOF_API_DOC_GATE_SOFT = ('A candidate that is not positive semidefinite is '
+                         'flagged but keeps its score.')
+
+
 NOF_API_PROMPT_DOCSTRING = (
     'Vectorized function of arrays a, b in [0, 1] with a >= b, returning a tuple '
     'of three arrays (J, K, L) of the same shape. params[0..4] are fitted '
@@ -527,6 +559,7 @@ def run_nof(
     energy_weight: float = 0.0,
     optimizer: str = 'Powell',
     full_d: bool = False,
+    soft_d: bool = False,
     timeout_seconds: int = 120,
     inter: bool = False,
     quad: bool = False,
@@ -558,6 +591,7 @@ def run_nof(
     data['energy_w'] = energy_weight
     data['optimizer'] = optimizer
     data['full_d'] = full_d
+    data['soft_d'] = soft_d
     inputs = [(data,)]
     config = config_lib.Config()
 
@@ -566,7 +600,8 @@ def run_nof(
         with open(os.path.join(save_dir, 'nof_settings.json'), 'w') as f:
             json.dump({'seed_set': seed_set, 'energy_w': energy_weight,
                        'optimizer': optimizer,
-                       'full_d': full_d, 'systems': [{
+                       'full_d': full_d, 'soft_d': soft_d,
+                       'systems': [{
                 'molecule': s['molecule'],
                 'basis': basis,
                 'r_range': list(r_range),
@@ -587,6 +622,28 @@ def run_nof(
                 'beyond': beyond,
                 'quad_base': quad_base,
             } for s in systems]}, f, indent=2)
+
+    sys_prompt = (NOF_BEYOND_SYSTEM_PROMPT if beyond else
+                  NOF_QUAD_SYSTEM_PROMPT if quad else
+                  NOF_INTER_AB_SYSTEM_PROMPT if inter else
+                  NOF_API_SYSTEM_PROMPT if prompt_set == 'api' else
+                  NOF_AB_SYSTEM_PROMPT)
+    doc_prompt = (NOF_BEYOND_PROMPT_DOCSTRING if beyond else
+                  NOF_QUAD_PROMPT_DOCSTRING if quad else
+                  NOF_INTER_AB_PROMPT_DOCSTRING if inter else
+                  NOF_API_PROMPT_DOCSTRING if prompt_set == 'api' else
+                  NOF_AB_PROMPT_DOCSTRING)
+    if prompt_set == 'api' and not (beyond or quad or inter):
+        gate = NOF_API_GATE_SOFT if soft_d else NOF_API_GATE_HARD
+        if energy_weight > 0.0:
+            gate = gate + NOF_API_ENERGY
+        sys_prompt = sys_prompt.replace(NOF_API_GATE_HARD, gate)
+        if soft_d:
+            doc_prompt = doc_prompt.replace(NOF_API_DOC_GATE,
+                                            NOF_API_DOC_GATE_SOFT)
+        if energy_weight > 0.0:
+            doc_prompt = doc_prompt.replace(
+                NOF_API_DOC_SCORE, NOF_API_DOC_SCORE + NOF_API_DOC_ENERGY)
 
     main(
         specification=specification,
@@ -612,16 +669,8 @@ def run_nof(
         save_dir=save_dir,
         timeout_seconds=timeout_seconds,
         seeds=NOF_SEED_SETS[seed_set],
-        prompt_docstring=(NOF_BEYOND_PROMPT_DOCSTRING if beyond else
-                          NOF_QUAD_PROMPT_DOCSTRING if quad else
-                          NOF_INTER_AB_PROMPT_DOCSTRING if inter else
-                          NOF_API_PROMPT_DOCSTRING if prompt_set == 'api' else
-                          NOF_AB_PROMPT_DOCSTRING),
-        system_prompt=(NOF_BEYOND_SYSTEM_PROMPT if beyond else
-                       NOF_QUAD_SYSTEM_PROMPT if quad else
-                       NOF_INTER_AB_SYSTEM_PROMPT if inter else
-                       NOF_API_SYSTEM_PROMPT if prompt_set == 'api' else
-                       NOF_AB_SYSTEM_PROMPT),
+        prompt_docstring=doc_prompt,
+        system_prompt=sys_prompt,
     )
 
     try:
@@ -749,6 +798,8 @@ def cli() -> None:
     parser.add_argument('--nof-prompt', choices=('default', 'api'), default='default',
                         help='prompt wording for the J/K/L search (nof, default: default; '
                              "'api' states the trace and positive-semidefinite conditions)")
+    parser.add_argument('--nof-soft-d', action='store_true',
+                        help='keep D as a penalty only; do not reject a candidate whose D is not positive semidefinite (nof, default: off = hard reject)')
     parser.add_argument('--nof-seeds', choices=sorted(NOF_SEED_SETS), default='strong',
                         help='strong: seed the islands with the known functional '
                              'form  |  minimal: start only from the dummy body so '
@@ -805,6 +856,7 @@ def cli() -> None:
         energy_weight=args.nof_energy_weight,
         optimizer=args.nof_optimizer,
         full_d=args.nof_full_d,
+        soft_d=args.nof_soft_d,
         timeout_seconds=args.timeout,
         inter=args.nof_inter,
         quad=args.nof_quad,
