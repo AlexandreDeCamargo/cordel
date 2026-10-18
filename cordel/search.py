@@ -582,6 +582,7 @@ def run_nof(
     soft_d: bool = False,
     psd_polish: bool = False,
     residual: bool = False,
+    energy_gate: bool = False,
     timeout_seconds: int = 120,
     inter: bool = False,
     quad: bool = False,
@@ -616,6 +617,7 @@ def run_nof(
     data['soft_d'] = soft_d
     data['psd_polish'] = psd_polish
     data['residual'] = residual
+    data['energy_gate'] = energy_gate
     inputs = [(data,)]
     config = config_lib.Config()
 
@@ -626,6 +628,7 @@ def run_nof(
                        'optimizer': optimizer,
                        'full_d': full_d, 'soft_d': soft_d,
                        'psd_polish': psd_polish, 'residual': residual,
+                       'energy_gate': energy_gate,
                        'systems': [{
                 'molecule': s['molecule'],
                 'basis': basis,
@@ -832,6 +835,8 @@ def cli() -> None:
                         help='run the extra D-positivity polish pass after the fit (nof, default: off, as in the published runs)')
     parser.add_argument('--nof-residual', action='store_true',
                         help='search a correction added to the PNOF5 baseline (-2ab, ab, sqrt(ab)) instead of the blocks themselves (nof, default: off)')
+    parser.add_argument('--nof-energy-gate', action='store_true',
+                        help='reject any candidate whose energy error is above the PNOF5 baseline (nof, default: off)')
     parser.add_argument('--nof-seeds', choices=sorted(NOF_SEED_SETS), default='strong',
                         help='strong: seed the islands with the known functional '
                              'form  |  minimal: start only from the dummy body so '
@@ -891,6 +896,7 @@ def cli() -> None:
         soft_d=args.nof_soft_d,
         psd_polish=args.nof_psd_polish,
         residual=args.nof_residual,
+        energy_gate=args.nof_energy_gate,
         timeout_seconds=args.timeout,
         inter=args.nof_inter,
         quad=args.nof_quad,

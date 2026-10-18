@@ -193,6 +193,7 @@ def evaluate(g_func, data: dict) -> tuple:
     full_d = bool(data.get('full_d', False))
     soft_d = bool(data.get('soft_d', False))
     psd_polish_on = bool(data.get('psd_polish', False))
+    energy_gate = bool(data.get('energy_gate', False))
     xkey, fkey = (('xatol', 'fatol') if method == 'Nelder-Mead'
                   else ('xtol', 'ftol'))
     psd_polish = {'maxiter': 200, xkey: 1e-6, fkey: 1e-6}
@@ -220,6 +221,13 @@ def evaluate(g_func, data: dict) -> tuple:
     e_scale = (float(np.mean(np.abs(np.asarray(data['e_base'])
                                     - np.asarray(data['e_fci']))))
                if 'jkl_int' in data else 0.0)
+
+    if energy_gate and e_scale > 0.0:
+        _ab0 = np.maximum(a * b, 0.0)
+        e_ref = _energy_error(
+            np.column_stack([-2.0 * _ab0, _ab0, np.sqrt(_ab0)]), data, e_scale)
+    else:
+        e_ref = np.inf
 
     rng = np.random.default_rng(0)
 
@@ -264,7 +272,10 @@ def evaluate(g_func, data: dict) -> tuple:
     e_err = _energy_error(pred, data, e_scale)
     score = -(err + penalty_w * viol + trace_w * tr_err + lam_w * lam
               + energy_w * e_err)
+    over_energy = e_err > e_ref
     if bad and not soft_d:
+        score = -np.inf
+    if over_energy:
         score = -np.inf
     used = _used_params(g_func, params_opt, a, b, pred)
 
@@ -280,6 +291,9 @@ def evaluate(g_func, data: dict) -> tuple:
     fitted = ', '.join(f'{v:.4g}' if u else 'unused' for v, u in zip(params_opt, used))
     note = ('  WARNING: D not positive semidefinite' if bad and soft_d
             else '  REJECTED: D not positive semidefinite' if bad else '')
+    if over_energy:
+        note += ('  REJECTED: energy error %.4g above the PNOF5 baseline %.4g'
+                 % (e_err, e_ref))
     feedback = (f'score={score:.4g}  {blocks}  '
                 f'inequality penalty={viol:.2g}  trace error={tr_err:.2g}  '
                 f'negative eigenvalue={lam:.2g}{note}  '
