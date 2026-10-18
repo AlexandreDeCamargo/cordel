@@ -230,6 +230,26 @@ NOF_SEEDS = [
 
 NOF_SEEDS_MINIMAL = []
 
+NOF_RESIDUAL_SEEDS = [
+    """\
+    z = np.zeros_like(a)
+    return (z, z, z)
+""",
+]
+
+NOF_RESIDUAL_NOTE = (
+    "\nIn this run the three outputs are CORRECTIONS added to a fixed "
+    "baseline, not the quantities themselves: output 1 is added to "
+    "-2*a*b, output 2 to a*b, and output 3 to sqrt(a*b). Returning three "
+    "zeros reproduces the baseline exactly and is the score to beat. Model "
+    "the residual the baseline leaves, and prefer corrections that vanish "
+    "where the baseline is already accurate.\n"
+)
+
+NOF_RESIDUAL_DOC = (' The three outputs are corrections added to the baseline '
+                    '(-2*a*b, a*b, sqrt(a*b)); three zeros reproduce it.')
+
+
 NOF_SEED_SETS = {'strong': NOF_SEEDS, 'minimal': NOF_SEEDS_MINIMAL}
 
 NOF_AB_PROMPT_DOCSTRING = (
@@ -561,6 +581,7 @@ def run_nof(
     full_d: bool = False,
     soft_d: bool = False,
     psd_polish: bool = False,
+    residual: bool = False,
     timeout_seconds: int = 120,
     inter: bool = False,
     quad: bool = False,
@@ -594,6 +615,7 @@ def run_nof(
     data['full_d'] = full_d
     data['soft_d'] = soft_d
     data['psd_polish'] = psd_polish
+    data['residual'] = residual
     inputs = [(data,)]
     config = config_lib.Config()
 
@@ -603,7 +625,7 @@ def run_nof(
             json.dump({'seed_set': seed_set, 'energy_w': energy_weight,
                        'optimizer': optimizer,
                        'full_d': full_d, 'soft_d': soft_d,
-                       'psd_polish': psd_polish,
+                       'psd_polish': psd_polish, 'residual': residual,
                        'systems': [{
                 'molecule': s['molecule'],
                 'basis': basis,
@@ -636,6 +658,9 @@ def run_nof(
                   NOF_INTER_AB_PROMPT_DOCSTRING if inter else
                   NOF_API_PROMPT_DOCSTRING if prompt_set == 'api' else
                   NOF_AB_PROMPT_DOCSTRING)
+    if residual and not (beyond or quad or inter):
+        sys_prompt = sys_prompt + NOF_RESIDUAL_NOTE
+        doc_prompt = doc_prompt + NOF_RESIDUAL_DOC
     if prompt_set == 'api' and not (beyond or quad or inter):
         gate = NOF_API_GATE_SOFT if soft_d else NOF_API_GATE_HARD
         if energy_weight > 0.0:
@@ -671,7 +696,7 @@ def run_nof(
         kv_cache_dtype=kv_cache_dtype,
         save_dir=save_dir,
         timeout_seconds=timeout_seconds,
-        seeds=NOF_SEED_SETS[seed_set],
+        seeds=(NOF_RESIDUAL_SEEDS if residual else NOF_SEED_SETS[seed_set]),
         prompt_docstring=doc_prompt,
         system_prompt=sys_prompt,
     )
@@ -805,6 +830,8 @@ def cli() -> None:
                         help='keep D as a penalty only; do not reject a candidate whose D is not positive semidefinite (nof, default: off = hard reject)')
     parser.add_argument('--nof-psd-polish', action='store_true',
                         help='run the extra D-positivity polish pass after the fit (nof, default: off, as in the published runs)')
+    parser.add_argument('--nof-residual', action='store_true',
+                        help='search a correction added to the PNOF5 baseline (-2ab, ab, sqrt(ab)) instead of the blocks themselves (nof, default: off)')
     parser.add_argument('--nof-seeds', choices=sorted(NOF_SEED_SETS), default='strong',
                         help='strong: seed the islands with the known functional '
                              'form  |  minimal: start only from the dummy body so '
@@ -863,6 +890,7 @@ def cli() -> None:
         full_d=args.nof_full_d,
         soft_d=args.nof_soft_d,
         psd_polish=args.nof_psd_polish,
+        residual=args.nof_residual,
         timeout_seconds=args.timeout,
         inter=args.nof_inter,
         quad=args.nof_quad,

@@ -199,6 +199,16 @@ def evaluate(g_func, data: dict) -> tuple:
     n_restarts = 16
     opt_opts = {'maxiter': 4000, xkey: 1e-8, fkey: 1e-8}
 
+    if bool(data.get('residual', False)):
+        _base = g_func
+
+        def g_func(a, b, params):
+            out = _base(a, b, params)
+            if not isinstance(out, (tuple, list)) or len(out) != 3:
+                raise ValueError('expected a tuple of three arrays')
+            ab = np.maximum(a * b, 0.0)
+            return (-2.0 * ab + out[0], ab + out[1], np.sqrt(ab) + out[2])
+
     feats = np.asarray(data['features'], dtype=np.float64)
     targets = np.asarray(data['targets'], dtype=np.float64)
     scales = np.asarray(data['scales'], dtype=np.float64)
