@@ -192,6 +192,7 @@ def evaluate(g_func, data: dict) -> tuple:
     method = str(data.get('optimizer', 'Powell'))
     full_d = bool(data.get('full_d', False))
     soft_d = bool(data.get('soft_d', False))
+    psd_polish_on = bool(data.get('psd_polish', False))
     xkey, fkey = (('xatol', 'fatol') if method == 'Nelder-Mead'
                   else ('xtol', 'ftol'))
     psd_polish = {'maxiter': 200, xkey: 1e-6, fkey: 1e-6}
@@ -234,7 +235,7 @@ def evaluate(g_func, data: dict) -> tuple:
     polish = minimize(loss, best.x, method=method, options=opt_opts)
     if polish.fun < best.fun:
         best = polish
-    if nrep:
+    if nrep and psd_polish_on:
         obj = (loss if full_d else
                (lambda p: loss(p) + psd_w * _lam_residual(g_func, p, nrep)))
         best = minimize(obj, best.x, method=method, options=psd_polish)

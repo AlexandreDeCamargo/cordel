@@ -560,6 +560,7 @@ def run_nof(
     optimizer: str = 'Powell',
     full_d: bool = False,
     soft_d: bool = False,
+    psd_polish: bool = False,
     timeout_seconds: int = 120,
     inter: bool = False,
     quad: bool = False,
@@ -592,6 +593,7 @@ def run_nof(
     data['optimizer'] = optimizer
     data['full_d'] = full_d
     data['soft_d'] = soft_d
+    data['psd_polish'] = psd_polish
     inputs = [(data,)]
     config = config_lib.Config()
 
@@ -601,6 +603,7 @@ def run_nof(
             json.dump({'seed_set': seed_set, 'energy_w': energy_weight,
                        'optimizer': optimizer,
                        'full_d': full_d, 'soft_d': soft_d,
+                       'psd_polish': psd_polish,
                        'systems': [{
                 'molecule': s['molecule'],
                 'basis': basis,
@@ -800,6 +803,8 @@ def cli() -> None:
                              "'api' states the trace and positive-semidefinite conditions)")
     parser.add_argument('--nof-soft-d', action='store_true',
                         help='keep D as a penalty only; do not reject a candidate whose D is not positive semidefinite (nof, default: off = hard reject)')
+    parser.add_argument('--nof-psd-polish', action='store_true',
+                        help='run the extra D-positivity polish pass after the fit (nof, default: off, as in the published runs)')
     parser.add_argument('--nof-seeds', choices=sorted(NOF_SEED_SETS), default='strong',
                         help='strong: seed the islands with the known functional '
                              'form  |  minimal: start only from the dummy body so '
@@ -857,6 +862,7 @@ def cli() -> None:
         optimizer=args.nof_optimizer,
         full_d=args.nof_full_d,
         soft_d=args.nof_soft_d,
+        psd_polish=args.nof_psd_polish,
         timeout_seconds=args.timeout,
         inter=args.nof_inter,
         quad=args.nof_quad,
