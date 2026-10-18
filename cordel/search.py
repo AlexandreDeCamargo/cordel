@@ -250,6 +250,25 @@ NOF_RESIDUAL_DOC = (' The three outputs are corrections added to the baseline '
                     '(-2*a*b, a*b, sqrt(a*b)); three zeros reproduce it.')
 
 
+NOF_INTER_SEEDS = [
+    """\
+    ab = np.maximum(a * b, 0.0)
+    z = np.zeros_like(a)
+    return (np.where(s > 0.5, params[0] * ab, z),
+            np.where(s > 0.5, params[1] * ab, z),
+            np.where(s > 0.5, params[2] * np.sqrt(ab), z))
+""",
+    """\
+    ab = np.maximum(a * b, 0.0)
+    phi = np.sqrt(np.maximum(a * (1.0 - a) * b * (1.0 - b), 0.0))
+    z = np.zeros_like(a)
+    return (np.where(s > 0.5, params[0] * ab, z),
+            np.where(s > 0.5, params[1] * ab, z),
+            np.where(s > 0.5, params[2] * np.sqrt(ab), params[3] * phi))
+""",
+]
+
+
 NOF_SEED_SETS = {'strong': NOF_SEEDS, 'minimal': NOF_SEEDS_MINIMAL}
 
 NOF_AB_PROMPT_DOCSTRING = (
@@ -699,7 +718,9 @@ def run_nof(
         kv_cache_dtype=kv_cache_dtype,
         save_dir=save_dir,
         timeout_seconds=timeout_seconds,
-        seeds=(NOF_RESIDUAL_SEEDS if residual else NOF_SEED_SETS[seed_set]),
+        seeds=(NOF_RESIDUAL_SEEDS if residual else
+               NOF_INTER_SEEDS if inter and seed_set == 'strong' else
+               NOF_SEED_SETS[seed_set]),
         prompt_docstring=doc_prompt,
         system_prompt=sys_prompt,
     )
