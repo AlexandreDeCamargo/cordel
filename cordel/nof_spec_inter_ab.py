@@ -59,7 +59,7 @@ def _rdm2(n_data, pred, pair_ids, ls, geo, norb):
     yield from _rdm2_batch(n_data, pred, pair_ids, ls, geo, norb)
 
 
-def _nrep(g_func, params, nrep):
+def _nrep(g_func, params, nrep, tol_override=None):
     trace_err, lam, bad = 0.0, 0.0, False
     for info in nrep:
         n_data = np.asarray(info['n_data'], dtype=np.float64)
@@ -75,7 +75,8 @@ def _nrep(g_func, params, nrep):
         ok = np.all(np.isfinite(sub), axis=1)
         nelec = float(np.round(n_data[0].sum()))
         target = nelec * (nelec - 1.0)
-        tol = max(1e-6, 1e-3 * abs(float(info.get('sdp_floor', 0.0))))
+        tol = (float(tol_override) if tol_override is not None
+               else max(1e-6, 1e-3 * abs(float(info.get('sdp_floor', 0.0)))))
         batch = _rdm2_batch(n_data, sub[ok], pair_ids[ok], ls[ok], geo[ok], norb)
         te = float(np.sum((np.einsum('gppqq->g', batch) - target) ** 2))
         w = np.linalg.eigvalsh(_dmat(batch, norb)).min(axis=1)
@@ -181,6 +182,7 @@ def evaluate(g_func, data: dict) -> tuple:
     soft_d = bool(data.get('soft_d', False))
     psd_polish_on = bool(data.get('psd_polish', False))
     energy_gate = bool(data.get('energy_gate', False))
+    d_tol = data.get('d_tol')
     powell = {'maxiter': 4000, 'xtol': 1e-8, 'ftol': 1e-8}
     psd_polish = {'maxiter': 200, 'xtol': 1e-6, 'ftol': 1e-6}
 
@@ -250,7 +252,8 @@ def evaluate(g_func, data: dict) -> tuple:
     totals = _total_errors(pred, data, geo_masks, e_scales)
     err = float(np.mean(per_block)) + float(np.mean(per_inter))
     viol = _violation(pred, a, b, row_masks)
-    tr_err, lam, bad = (_nrep(g_func, params_opt, nrep) if nrep else (0.0, 0.0, False))
+    tr_err, lam, bad = (_nrep(g_func, params_opt, nrep, d_tol)
+                        if nrep else (0.0, 0.0, False))
     e_err = float(np.mean(totals))
     score = -(err + energy_w * e_err + penalty_w * viol
               + trace_w * tr_err + lam_w * lam)

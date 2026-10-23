@@ -59,9 +59,10 @@ def _predict(func_str, params, features, live):
 def _plot_trajectory(rows, label, path):
     loss = np.maximum(np.array([-r['score'] for r in rows]), np.finfo(float).tiny)
     x = np.array([r['iteration'] for r in rows])
-    ok = np.isfinite(loss)
-    if not ok.any():
+    finite = np.isfinite(loss)
+    if not finite.any():
         raise ValueError('every candidate was rejected; nothing to plot')
+    ok = finite & (loss <= loss[finite].min() * 1e12)
     cummin = np.minimum.accumulate(np.where(ok, loss, np.inf))
     bi = int(np.argmin(np.where(ok, loss, np.inf)))
     ymin = max(loss[ok].min() * 0.2, 1e-16)
@@ -71,7 +72,7 @@ def _plot_trajectory(rows, label, path):
     ax.scatter(x[ok], loss[ok], s=18, c=GRAY, alpha=0.5, edgecolors='none', label='candidate forms')
     if not ok.all():
         ax.scatter(x[~ok], np.full(int((~ok).sum()), ymax), s=20, marker='x', c=RED,
-                   alpha=0.45, linewidths=1.0, label=f'rejected ({int((~ok).sum())})')
+                   alpha=0.45, linewidths=1.0, label=f'rejected or off-scale ({int((~ok).sum())})')
     ax.fill_between(x, cummin, ymin, step='post', color=BLUE, alpha=0.18, label='cumulative-min error')
     ax.step(x, cummin, where='post', color=BLUE, lw=1.5)
     ax.scatter([x[bi]], [loss[bi]], s=170, facecolors='none', edgecolors=RED, linewidths=2.0,
@@ -316,6 +317,15 @@ def _plot_system(st, best, start, out_dir):
 
     kmat = nof_data.exchange_matrices(ints)
     features, _, targets, pair_ids, ls, _ = nof_data._build_rows(n_data, rdm2, st['pairs'], kmat)
+    tf = st.get('target_floor')
+    if tf is not None:
+        ng = n_data.shape[0]
+        mag = np.abs(targets).max(axis=1)
+        keep = np.concatenate([
+            np.full(ng, mag[k * ng:(k + 1) * ng].max() > tf)
+            for k in range(len(pair_ids) // ng)])
+        features, targets = features[keep], targets[keep]
+        pair_ids, ls = pair_ids[keep], ls[keep]
     targets = targets.copy()
     targets[:, 2] *= ls
     n_same = len(features)

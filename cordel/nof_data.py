@@ -305,6 +305,39 @@ def jkl_law_from_run(run_dir, features):
     return np.where(np.isfinite(pred), pred, 0.0), best
 
 
+def _canon_orbit(t):
+    p, q, r, s = t
+    return min((p, q, r, s), (q, p, s, r), (r, s, p, q), (s, r, q, p))
+
+
+def _class_rows(n_data, rdm2, ints):
+    import itertools
+    ngeo, norb = n_data.shape
+    n = n_data / 2.0
+    eri = np.array([m['eri'] for m in ints])
+    orbits = {}
+    for t in itertools.product(range(norb), repeat=4):
+        orbits.setdefault(_canon_orbit(t), []).append(t)
+    feats, targ, wts, fam, geo, keys = [], [], [], [], [], []
+    for k in sorted(orbits):
+        p, q, r, s = k
+        distinct = len({p, q, r, s})
+        counts = sorted([[p, q, r, s].count(y) for y in {p, q, r, s}])
+        if distinct == 1 or (distinct == 2 and counts == [2, 2]):
+            continue
+        cl = 0 if distinct == 3 else 1 if distinct == 4 else 2
+        ind = np.zeros((ngeo, 3))
+        ind[:, cl] = 1.0
+        feats.append(np.column_stack([n[:, p], n[:, q], n[:, r], n[:, s], ind]))
+        targ.append(0.5 * rdm2[:, p, q, r, s])
+        wts.append(len(orbits[k]) * eri[:, p, q, r, s])
+        fam.append(np.full(ngeo, cl))
+        geo.append(np.arange(ngeo))
+        keys.append(k)
+    return (np.vstack(feats), np.concatenate(targ), np.concatenate(wts),
+            np.concatenate(fam).astype(int), np.concatenate(geo), keys)
+
+
 def _beyond_rows(n_data, rdm2, pairs, ints):
     n = n_data / 2.0
     ngeo, norb = n_data.shape
@@ -422,6 +455,9 @@ def precompute_nof_reference(
     quad: bool = False,
     quad_base: str = 'fci',
     beyond: bool = False,
+    no_pairing: bool = False,
+    target_floor: float | None = None,
+    classes: bool = False,
 ) -> dict:
     if calc_dir is not None:
         n_data, rdm2, mi, r_values, dirs = _load_scan(calc_dir)
@@ -476,7 +512,8 @@ def precompute_nof_reference(
 
     print(f'  smallest relative occupation gap: {degeneracy:.3e}')
 
-    pairs = _mi_pairing(n_data, mi)
+    pairs = ([list(range(n_data.shape[1]))] if no_pairing
+             else _mi_pairing(n_data, mi))
     print(f'  subspaces: {pairs}')
 
     n = n_data / 2.0
@@ -492,6 +529,15 @@ def precompute_nof_reference(
     ngeo, norb = n_data.shape
     geo = np.tile(np.arange(ngeo), len(pair_ids) // ngeo)
     a, b = features[:, 0], features[:, 1]
+    if target_floor is not None:
+        npair = len(pair_ids) // ngeo
+        mag = np.abs(targets).max(axis=1)
+        keep = np.concatenate([
+            np.full(ngeo, mag[k * ngeo:(k + 1) * ngeo].max() > target_floor)
+            for k in range(npair)])
+        features, anchors, targets = features[keep], anchors[keep], targets[keep]
+        pair_ids, ls_sign, geo = pair_ids[keep], ls_sign[keep], geo[keep]
+        a, b = features[:, 0], features[:, 1]
     live = np.sqrt(np.maximum(a * b, 0.0)) > live_tol
     same_rows = (features, targets, pair_ids, ls_sign, geo)
     features, anchors, targets = features[live], anchors[live], targets[live]
@@ -500,8 +546,9 @@ def precompute_nof_reference(
     base = _pnof5(features, anchors)
     agree = float(np.mean(np.sign(base[:, 2]) == ls_sign))
     print(f'  active orbitals: {active}')
-    print(f'  rows={len(features)} (live, |sqrt(n_p n_q)| > {live_tol:g}), '
-          f'pairs={len(np.unique(pair_ids))}')
+    print(f'  rows={len(features)} (live, |sqrt(n_p n_q)| > {live_tol:g}'
+          + (f', |target| > {target_floor:g}' if target_floor is not None else '')
+          + f'), pairs={len(np.unique(pair_ids))}')
     print(f'  third input (inter-pair exchange share): min={features[:, 2].min():.4f} '
           f'max={features[:, 2].max():.4f}')
     print(f'  anchor sign law vs data-derived sign: {agree:.6f}')
@@ -528,6 +575,36 @@ def precompute_nof_reference(
               f'{np.mean(np.abs(y - coef * bcol)):>12.4e} {coef:>9.6f}')
 
     extra = {}
+    if classes:
+        c_feats, c_targets, c_weight, c_fam, c_geo, c_keys = _class_rows(
+            n_data, rdm2, ints)
+        base_pred = np.column_stack([
+            -2.0 * np.maximum(same_rows[0][:, 0] * same_rows[0][:, 1], 0.0),
+            np.maximum(same_rows[0][:, 0] * same_rows[0][:, 1], 0.0),
+            np.sqrt(np.maximum(same_rows[0][:, 0] * same_rows[0][:, 1], 0.0))])
+        e_base = energies(ints, n_data, functional_rdm2(
+            n_data, base_pred, same_rows[2], same_rows[3]))
+        c_scales = np.array([float(np.mean(np.abs(c_targets[c_fam == k])))
+                             if (c_fam == k).any() else 0.0 for k in range(3)])
+        c_scales = np.maximum(c_scales, 1e-2 * c_scales.max())
+        e_scale = float(np.mean(np.abs(e_base - e_fci)))
+        exact = e_base + np.bincount(c_geo, weights=c_targets * c_weight,
+                                     minlength=len(e_base))
+        print(f'  residual-class rows={len(c_targets)} '
+              f'(three-index/four-index/pppq '
+              f'{[int((c_fam == k).sum()) for k in range(3)]}); '
+              f'PNOF5 baseline misses {e_scale * 1e3:.2f} mHa, all classes exact '
+              f'leaves {np.abs(exact - e_fci).max() * 1e3:.2e} mHa at worst')
+        return {
+            'features': c_feats, 'targets': c_targets, 'weight': c_weight,
+            'family': c_fam, 'geo': c_geo,
+            'live': np.ones(len(c_targets), dtype=bool), 'scales': c_scales,
+            'e_base': e_base, 'e_fci': np.asarray(e_fci, dtype=np.float64),
+            'e_scale': e_scale, 'molecule': molecule, 'basis': basis,
+            'r_values': r_values, 'rmin': rmin, 'rmax': rmax,
+            'live_tol': live_tol, 'method': method, 'use_mom': use_mom,
+            'calc_dir': calc_dir, 'pairs': pairs, 'classes': True,
+        }
     if beyond:
         b_feats, b_targets, b_weight, b_fam, b_geo = _beyond_rows(n_data, rdm2, pairs, ints)
         b_live = np.prod(np.maximum(b_feats[:, :2], 0.0), axis=1) ** 0.5 > live_tol
@@ -673,6 +750,10 @@ def precompute_nof_reference(
 
 
 def stack_systems(systems):
+    if systems[0].get('classes'):
+        if len(systems) > 1:
+            raise ValueError('--nof-classes fits one molecule at a time')
+        return systems[0]
     if systems[0].get('beyond'):
         if len(systems) > 1:
             raise ValueError('--nof-beyond fits one molecule at a time')

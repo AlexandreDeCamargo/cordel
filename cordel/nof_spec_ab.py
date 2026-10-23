@@ -50,7 +50,7 @@ def _rdm2(n_data, pred, pair_ids, ls, geo, norb):
     yield from _rdm2_batch(n_data, pred, pair_ids, ls, geo, norb)
 
 
-def _nrep(g_func, params, nrep):
+def _nrep(g_func, params, nrep, tol_override=None):
     trace_err, lam, bad = 0.0, 0.0, False
     for info in nrep:
         n_data = np.asarray(info['n_data'], dtype=np.float64)
@@ -69,7 +69,8 @@ def _nrep(g_func, params, nrep):
         ok = np.all(np.isfinite(sub), axis=1)
         nelec = float(np.round(n_data[0].sum()))
         target = nelec * (nelec - 1.0)
-        tol = max(1e-6, 1e-3 * abs(float(info.get('sdp_floor', 0.0))))
+        tol = (float(tol_override) if tol_override is not None
+               else max(1e-6, 1e-3 * abs(float(info.get('sdp_floor', 0.0)))))
         batch = _rdm2_batch(n_data, sub[ok], pair_ids[ok], ls[ok], geo[ok], norb)
         te = float(np.sum((np.einsum('gppqq->g', batch) - target) ** 2))
         w = np.linalg.eigvalsh(_dmat(batch, norb)).min(axis=1)
@@ -136,12 +137,23 @@ def _errors(pred, targets, scales, masks):
                      for m, s in zip(masks, scales)])
 
 
-def _total_error(pred, targets, scales, masks):
+def _row_weights(targets, masks, eps):
+    w = np.ones_like(targets)
+    if eps is None:
+        return w
+    for m in masks:
+        t = np.abs(targets[m])
+        w[m] = t + eps * t.mean(axis=0)
+    return w
+
+
+def _total_error(pred, targets, scales, masks, rw=None):
     num, den = 0.0, 0.0
     for m, s in zip(masks, scales):
         w = 1.0 / np.asarray(s, dtype=np.float64)
-        num += float(np.sum(np.abs(pred[m] - targets[m]) * w))
-        den += float(np.count_nonzero(m) * w.sum())
+        r = np.ones_like(targets[m]) if rw is None else rw[m]
+        num += float(np.sum(r * np.abs(pred[m] - targets[m]) * w))
+        den += float(np.sum(r * w))
     return num / den if den > 0.0 else np.inf
 
 
@@ -189,11 +201,14 @@ def evaluate(g_func, data: dict) -> tuple:
     energy_w = float(data.get('energy_w', 0.0))
     psd_w = 100.0
     snap_slack = 0.01
+    score_cap = 100.0
     method = str(data.get('optimizer', 'Powell'))
     full_d = bool(data.get('full_d', False))
     soft_d = bool(data.get('soft_d', False))
     psd_polish_on = bool(data.get('psd_polish', False))
+    mag_eps = data.get('mag_eps')
     energy_gate = bool(data.get('energy_gate', False))
+    d_tol = data.get('d_tol')
     xkey, fkey = (('xatol', 'fatol') if method == 'Nelder-Mead'
                   else ('xtol', 'ftol'))
     psd_polish = {'maxiter': 200, xkey: 1e-6, fkey: 1e-6}
@@ -215,6 +230,7 @@ def evaluate(g_func, data: dict) -> tuple:
     scales = np.asarray(data['scales'], dtype=np.float64)
     system = np.asarray(data['system'])
     masks = [system == s for s in range(len(scales))]
+    rw = _row_weights(targets, masks, mag_eps)
     nrep = data.get('nrep')
     a, b = feats[:, 0], feats[:, 1]
 
@@ -222,12 +238,13 @@ def evaluate(g_func, data: dict) -> tuple:
                                     - np.asarray(data['e_fci']))))
                if 'jkl_int' in data else 0.0)
 
-    if energy_gate and e_scale > 0.0:
+    if e_scale > 0.0:
         _ab0 = np.maximum(a * b, 0.0)
-        e_ref = _energy_error(
+        e_base_ref = _energy_error(
             np.column_stack([-2.0 * _ab0, _ab0, np.sqrt(_ab0)]), data, e_scale)
     else:
-        e_ref = np.inf
+        e_base_ref = np.inf
+    e_ref = e_base_ref if energy_gate else np.inf
 
     rng = np.random.default_rng(0)
 
@@ -237,7 +254,7 @@ def evaluate(g_func, data: dict) -> tuple:
             pred = _predict(g_func, p, a, b)
         except ValueError:
             return 1e10
-        err = _total_error(pred, targets, scales, masks)
+        err = _total_error(pred, targets, scales, masks, rw)
         val = (err + penalty_w * _violation(pred, a, b, masks)
                + energy_w * _energy_error(pred, data, e_scale))
         if full_d and nrep:
@@ -266,9 +283,10 @@ def evaluate(g_func, data: dict) -> tuple:
 
     pred = _predict(g_func, params_opt, a, b)
     per_block = _errors(pred, targets, scales, masks)
-    err = _total_error(pred, targets, scales, masks)
+    err = _total_error(pred, targets, scales, masks, rw)
     viol = _violation(pred, a, b, masks)
-    tr_err, lam, bad = (_nrep(g_func, params_opt, nrep) if nrep else (0.0, 0.0, False))
+    tr_err, lam, bad = (_nrep(g_func, params_opt, nrep, d_tol)
+                        if nrep else (0.0, 0.0, False))
     e_err = _energy_error(pred, data, e_scale)
     score = -(err + penalty_w * viol + trace_w * tr_err + lam_w * lam
               + energy_w * e_err)
@@ -276,6 +294,9 @@ def evaluate(g_func, data: dict) -> tuple:
     if bad and not soft_d:
         score = -np.inf
     if over_energy:
+        score = -np.inf
+    over_cap = np.isfinite(score) and score < -score_cap
+    if over_cap:
         score = -np.inf
     used = _used_params(g_func, params_opt, a, b, pred)
 
@@ -287,14 +308,20 @@ def evaluate(g_func, data: dict) -> tuple:
         blocks = 'output errors per dataset: ' + '  '.join(
             f'{i + 1} {row}' for i, row in enumerate(lists))
     print(f'  [result] rel_err={err:.6f}  {blocks}  '
-          f'bound_viol={viol:.4e}  trace_err={tr_err:.3e}  neg_eig={lam:.3e}  score={score:.6f}  p*=[{p_str}]  iters={best.nit}')
+          f'bound_viol={viol:.4e}  trace_err={tr_err:.3e}  neg_eig={lam:.3e}  '
+          f'energy={e_err:.4g} (baseline {e_base_ref:.4g})  '
+          f'score={score:.6f}  p*=[{p_str}]  iters={best.nit}')
     fitted = ', '.join(f'{v:.4g}' if u else 'unused' for v, u in zip(params_opt, used))
     note = ('  WARNING: D not positive semidefinite' if bad and soft_d
             else '  REJECTED: D not positive semidefinite' if bad else '')
     if over_energy:
         note += ('  REJECTED: energy error %.4g above the PNOF5 baseline %.4g'
                  % (e_err, e_ref))
+    if over_cap:
+        note += '  REJECTED: loss above the %g cap' % score_cap
     feedback = (f'score={score:.4g}  {blocks}  '
+                f'energy error={e_err:.4g} (reference functional {e_base_ref:.4g}, '
+                f'{"BELOW" if e_err < e_base_ref * 0.999 else "matching" if e_err < e_base_ref * 1.001 else "above"} it)  '
                 f'inequality penalty={viol:.2g}  trace error={tr_err:.2g}  '
                 f'negative eigenvalue={lam:.2g}{note}  '
                 f'fitted params=[{fitted}]')

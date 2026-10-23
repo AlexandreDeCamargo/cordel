@@ -413,6 +413,182 @@ NOF_API_SYSTEM_PROMPT = (
     "exploiting, because the three targets then depend on one variable only."
 )
 
+NOF_AB_PHYSICS_PROMPT_DOCSTRING = (
+    'Vectorized function of arrays a, b in [0, 1] with a >= b, returning a tuple of '
+    'three arrays of the same shape. a and b are natural orbital occupation numbers '
+    'per spin; the three outputs are the J, K and L blocks of the two-particle '
+    'cumulant for that orbital pair. The score is dominated by the error of the total '
+    'electronic energy, a fixed linear contraction of the three blocks with the '
+    "molecule's two-electron integrals. params[0..4] are fitted automatically. All "
+    'three blocks vanish as a*b goes to zero. Guard divisions and roots '
+    '(e.g. np.sqrt(np.maximum(a * b, 0.0))).'
+)
+
+NOF_AB_PHYSICS_SYSTEM_PROMPT = (
+    "You will be shown Python code ending with an incomplete function that maps two "
+    "numpy arrays (a, b) and a parameter vector params to a tuple of three output "
+    "arrays.\n\n"
+    "The physical setting: a and b are natural orbital occupation numbers per spin, "
+    "both in [0, 1] with a >= b. The three outputs are the J, K and L blocks of the "
+    "two-particle cumulant for that pair of orbitals. The total electronic energy is "
+    "a fixed linear contraction of these blocks with the two-electron integrals of "
+    "the molecule. The energy error is therefore NOT a uniform average of the block "
+    "errors: a block multiplying a large integral matters far more than one "
+    "multiplying a small integral, and errors in different blocks can cancel in the "
+    "total.\n\n"
+    "YOUR OBJECTIVE IS THE ENERGY ERROR. A known reference functional reaches an "
+    "energy error of {baseline:.4g} on this system. Getting below that number is the "
+    "goal. The three block errors are reported as diagnostics; a candidate with "
+    "smaller block errors and a larger energy error is a step backwards.\n\n"
+    "The reconstructed two-particle density matrix must stay positive semidefinite. "
+    "Candidates that violate this are rejected outright and the rejection is stated "
+    "in the feedback. The reference functional sits exactly on the edge of that "
+    "constraint, so lowering the energy by pushing further in the same direction "
+    "leaves the physical region; a genuine improvement has to come from a different "
+    "shape, not a larger coefficient.\n\n"
+    "Each earlier version has a docstring with its results: the score, the relative "
+    "error of each block, the energy error with the reference value beside it, the "
+    "inequality penalty, and the fitted value of every parameter it uses.\n\n"
+    "How params work:\n"
+    "- params[0] to params[4] are five free constants, fitted automatically to "
+    "minimise the score. Write the shape of the function; all numeric coefficients "
+    "must come from params.\n"
+    "- A parameter can appear anywhere, including as an exponent, e.g. a ** params[2].\n"
+    "- Each index is one independent constant. Reusing an index in two terms forces "
+    "them to share one value; use different indices for terms that should vary "
+    "independently.\n"
+    "- Only params[0] to params[4] exist.\n\n"
+    "First write a short diagnosis in plain prose, 2-4 sentences: where the energy "
+    "error is coming from, what the fitted parameters of the earlier versions "
+    "suggest, and the single change you will make to lower the energy.\n\n"
+    "Then give the function body in one ```python block that starts at the beginning "
+    "of a line, not indented and not inside a list. Write only executable statements "
+    "and a return: no def line, docstring, or comments.\n\n"
+    "Rules for the code:\n"
+    "- Return a tuple of exactly three arrays, each the same shape as a.\n"
+    "- Use np (numpy) operations only.\n"
+    "- Guard divisions and roots, e.g. np.sqrt(np.maximum(a * b, 0.0)).\n\n"
+    "Hints about the search space, not the answer:\n"
+    "- All three blocks vanish as a*b goes to zero.\n"
+    "- Fractional powers are worth trying, not only polynomials.\n"
+    "- The three blocks need not share a functional form."
+)
+
+
+NOF_INTER_PHYSICS_PROMPT_DOCSTRING = (
+    'Vectorized function of arrays a, b in [0, 1] with a >= b, c in [0, 1] and '
+    's in {0, 1}, returning a tuple of three arrays of the same shape. a and b are '
+    'natural orbital occupation numbers per spin; the three outputs are the J, K and '
+    'L blocks of the two-particle cumulant for that orbital pair. s = 1 when the two '
+    'orbitals share a geminal and s = 0 when they do not; c is 0 when s = 1 and is '
+    'the share of exchange running between the two geminals when s = 0. The score is '
+    'dominated by the error of the total electronic energy, a fixed linear '
+    "contraction of the blocks with the molecule's two-electron integrals. "
+    'params[0..7] are fitted automatically. Guard divisions and roots '
+    '(e.g. np.sqrt(np.maximum(a * b, 0.0))).'
+)
+
+NOF_INTER_PHYSICS_SYSTEM_PROMPT = (
+    "You will be shown Python code ending with an incomplete function that maps four "
+    "numpy arrays (a, b, c, s) and a parameter vector params to a tuple of three "
+    "output arrays.\n\n"
+    "The physical setting: a and b are natural orbital occupation numbers per spin, "
+    "both in [0, 1] with a >= b. The three outputs are the J, K and L blocks of the "
+    "two-particle cumulant for that pair of orbitals. s = 1 when the two orbitals "
+    "belong to the same electron pair and s = 0 when they belong to different ones; "
+    "on the s = 0 rows c is the share of exchange that runs between the two pairs "
+    "rather than inside them. The total electronic energy is a fixed linear "
+    "contraction of these blocks with the two-electron integrals of the molecule, so "
+    "the energy error is NOT a uniform average of the block errors.\n\n"
+    "YOUR OBJECTIVE IS THE ENERGY ERROR. A known reference functional reaches an "
+    "energy error of {baseline:.4g} on this system. Getting below that number is the "
+    "goal. That reference predicts the s = 1 rows well and predicts exactly zero on "
+    "every s = 0 row, so all of its remaining error lives in the correlation between "
+    "different electron pairs. The s = 0 targets are far smaller than the s = 1 ones "
+    "and are concentrated on a minority of pairs: most are near zero and a few are "
+    "large. A term that is nonzero everywhere will not help.\n\n"
+    "The reconstructed two-particle density matrix must stay positive semidefinite. "
+    "Candidates that violate this are rejected outright and the rejection is stated "
+    "in the feedback.\n\n"
+    "Each earlier version has a docstring with its results: the score, the relative "
+    "error of each block, the energy error with the reference value beside it, the "
+    "inequality penalty, and the fitted value of every parameter it uses.\n\n"
+    "How params work:\n"
+    "- params[0] to params[7] are eight free constants, fitted automatically to "
+    "minimise the score. Write the shape of the function; all numeric coefficients "
+    "must come from params.\n"
+    "- A parameter can appear anywhere, including as an exponent.\n"
+    "- Each index is one independent constant. Reusing an index in two terms forces "
+    "them to share one value.\n"
+    "- Only params[0] to params[7] exist.\n\n"
+    "First write a short diagnosis in plain prose, 2-4 sentences: where the energy "
+    "error is coming from, what the fitted parameters of the earlier versions "
+    "suggest, and the single change you will make to lower the energy.\n\n"
+    "Then give the function body in one ```python block that starts at the beginning "
+    "of a line, not indented and not inside a list. Write only executable statements "
+    "and a return: no def line, docstring, or comments.\n\n"
+    "Rules for the code:\n"
+    "- Return a tuple of exactly three arrays, each the same shape as a.\n"
+    "- Use np (numpy) operations only.\n"
+    "- Guard divisions and roots, e.g. np.sqrt(np.maximum(a * b, 0.0)).\n\n"
+    "Hints about the search space, not the answer:\n"
+    "- The s = 1 and s = 0 rows need not share a functional form.\n"
+    "- Fractional powers are worth trying, not only polynomials."
+)
+
+
+NOF_CLASSES_PROMPT_DOCSTRING = (
+    'Vectorized function of seven arrays returning ONE array of the same shape. '
+    'a, b, c, d are natural orbital occupations in [0, 1] for the four indices of a '
+    '2-RDM element. t3, t4 and tP '
+    'are indicators that are 1 on the rows of one class and 0 elsewhere. Scored by '
+    'the relative error of each class plus the error of a hidden linear total; '
+    'params[0..4] are fitted automatically. Returning zeros reproduces the baseline. '
+    'Guard divisions and roots (e.g. np.sqrt(np.maximum(a * b, 0.0))).'
+)
+
+NOF_CLASSES_SYSTEM_PROMPT = (
+    "You will be shown Python code ending with an incomplete function that maps "
+    "seven numpy arrays and a parameter vector params to ONE output array.\n\n"
+    "The physical setting: each row is one element of the two-particle reduced "
+    "density matrix, for a quadruple of natural orbitals. a, b, c, d are the "
+    "occupation numbers per spin of those four orbitals, in [0, 1], and are the "
+    "only quantities you are given. The rows come from three classes and "
+    "t3, t4, tP are indicators that are 1 on the rows of their class and 0 "
+    "elsewhere, so a natural shape is t3 * (...) + t4 * (...) + tP * (...).\n\n"
+    "- t3 rows: the element has three distinct orbital indices.\n"
+    "- t4 rows: four distinct orbital indices.\n"
+    "- tP rows: one index appears three times and another once.\n\n"
+    "A reference functional sets every one of these elements to zero. Returning "
+    "zeros therefore reproduces it exactly and scores a relative error of 1.0 on "
+    "each class and 1.0 on the energy. Every one of these elements is small; the "
+    "task is to find the shape that makes them nonzero in the right places.\n\n"
+    "Each earlier version has a docstring with its results: the score, the relative "
+    "error of each class, the energy error, and the fitted value of every parameter "
+    "it uses.\n\n"
+    "How params work:\n"
+    "- params[0] to params[4] are five free constants, fitted automatically to "
+    "minimise the score. Write the shape of the function; all numeric coefficients "
+    "must come from params.\n"
+    "- A parameter can appear anywhere, including as an exponent.\n"
+    "- Each index is one independent constant.\n"
+    "- Only params[0] to params[4] exist.\n\n"
+    "First write a short diagnosis in plain prose, 2-4 sentences: which class has "
+    "the largest error, what the fitted parameters suggest, and the single change "
+    "you will make.\n\n"
+    "Then give the function body in one ```python block that starts at the "
+    "beginning of a line, not indented and not inside a list. Write only executable "
+    "statements and a return: no def line, docstring, or comments.\n\n"
+    "Rules for the code:\n"
+    "- Return ONE array the same shape as a.\n"
+    "- Use np (numpy) operations only.\n"
+    "- Guard divisions and roots, e.g. np.sqrt(np.maximum(a * b, 0.0)).\n\n"
+    "Hints about the search space, not the answer:\n"
+    "- The three classes need not share a functional form.\n"
+    "- Fractional powers of the occupations are worth trying, not only polynomials."
+)
+
+
 NOF_BEYOND_PROMPT_DOCSTRING = (
     'Vectorized function of arrays a, b, c, d in [0, 1], real arrays u, v, w, a flag '
     's that is 1 when the two orbitals share a geminal and 0 when they do not, and '
@@ -563,6 +739,26 @@ NOF_QUAD_SYSTEM_PROMPT = (
 )
 
 
+def _pnof5_energy_error(data):
+    if 'jkl_int' not in data:
+        return float('nan')
+    feats = np.asarray(data['features'], dtype=np.float64)
+    ab = np.maximum(feats[:, 0] * feats[:, 1], 0.0)
+    pred = np.column_stack([-2.0 * ab, ab, np.sqrt(ab)])
+    if feats.shape[1] > 3:
+        pred = pred * (feats[:, 3] > 0.5)[:, None]
+    jkl = np.asarray(data['jkl_int'], dtype=np.float64)
+    sgn = np.asarray(data['sign'], dtype=np.float64)
+    e0 = np.asarray(data['e_base'], dtype=np.float64)
+    ef = np.asarray(data['e_fci'], dtype=np.float64)
+    w = 2.0 * (pred[:, 0] * jkl[:, 0] + pred[:, 1] * jkl[:, 1]
+               + pred[:, 2] * sgn * jkl[:, 2])
+    e = e0 + np.bincount(np.asarray(data['geo'], dtype=np.int64), weights=w,
+                         minlength=len(e0))
+    scale = float(np.mean(np.abs(e0 - ef)))
+    return float(np.mean(np.abs(e - ef))) / scale if scale > 0 else float('nan')
+
+
 def run_nof(
     max_samples: int | None = None,
     target_score: float = -1e-5,
@@ -602,11 +798,16 @@ def run_nof(
     psd_polish: bool = False,
     residual: bool = False,
     energy_gate: bool = False,
+    no_pairing: bool = False,
+    mag_eps: float | None = None,
+    target_floor: float | None = None,
+    d_tol: float | None = None,
     timeout_seconds: int = 120,
     inter: bool = False,
     quad: bool = False,
     quad_base: str = 'fci',
     beyond: bool = False,
+    classes: bool = False,
 ) -> None:
     molecules = molecules or [nof_data.DEFAULT_MOLECULE]
     if save_dir is None:
@@ -616,7 +817,8 @@ def run_nof(
         save_dir = os.path.join('nof_results',
                                 f"{'+'.join(molecules)}_{basis}_{seed_set}{mode}_{stamp}")
 
-    spec_name = ('nof_spec_beyond.py' if beyond else
+    spec_name = ('nof_spec_classes.py' if classes else
+                 'nof_spec_beyond.py' if beyond else
                  'nof_spec_quad.py' if quad else
                  'nof_spec_inter_ab.py' if inter else 'nof_spec_ab.py')
     spec_path = os.path.join(os.path.dirname(__file__), spec_name)
@@ -628,7 +830,9 @@ def run_nof(
         rmin=rmin, rmax=rmax, live_tol=live_tol, method=method,
         doci_orbitals=doci_orbitals, use_mom=use_mom,
         calc_dir=calc_dir, inter=inter, quad=quad,
-        quad_base=quad_base, beyond=beyond) for molecule in molecules]
+        quad_base=quad_base, beyond=beyond, no_pairing=no_pairing,
+        target_floor=target_floor,
+        classes=classes) for molecule in molecules]
     data = nof_data.stack_systems(systems)
     data['energy_w'] = energy_weight
     data['optimizer'] = optimizer
@@ -637,6 +841,8 @@ def run_nof(
     data['psd_polish'] = psd_polish
     data['residual'] = residual
     data['energy_gate'] = energy_gate
+    data['mag_eps'] = mag_eps
+    data['d_tol'] = d_tol
     inputs = [(data,)]
     config = config_lib.Config()
 
@@ -647,7 +853,7 @@ def run_nof(
                        'optimizer': optimizer,
                        'full_d': full_d, 'soft_d': soft_d,
                        'psd_polish': psd_polish, 'residual': residual,
-                       'energy_gate': energy_gate,
+                       'energy_gate': energy_gate, 'no_pairing': no_pairing, 'mag_eps': mag_eps, 'target_floor': target_floor, 'd_tol': d_tol,
                        'systems': [{
                 'molecule': s['molecule'],
                 'basis': basis,
@@ -656,6 +862,7 @@ def run_nof(
                 'rmin': rmin,
                 'rmax': rmax,
                 'live_tol': live_tol,
+                'target_floor': target_floor,
                 'method': method,
                 'doci_orbitals': doci_orbitals,
                 'use_mom': use_mom,
@@ -670,15 +877,25 @@ def run_nof(
                 'quad_base': quad_base,
             } for s in systems]}, f, indent=2)
 
-    sys_prompt = (NOF_BEYOND_SYSTEM_PROMPT if beyond else
+    sys_prompt = (NOF_CLASSES_SYSTEM_PROMPT if classes else
+                  NOF_BEYOND_SYSTEM_PROMPT if beyond else
                   NOF_QUAD_SYSTEM_PROMPT if quad else
-                  NOF_INTER_AB_SYSTEM_PROMPT if inter else
+                  (NOF_INTER_PHYSICS_SYSTEM_PROMPT.format(
+                      baseline=_pnof5_energy_error(data))
+                   if prompt_set == 'physics' else NOF_INTER_AB_SYSTEM_PROMPT)
+                  if inter else
                   NOF_API_SYSTEM_PROMPT if prompt_set == 'api' else
+                  NOF_AB_PHYSICS_SYSTEM_PROMPT.format(
+                      baseline=_pnof5_energy_error(data))
+                  if prompt_set == 'physics' else
                   NOF_AB_SYSTEM_PROMPT)
-    doc_prompt = (NOF_BEYOND_PROMPT_DOCSTRING if beyond else
+    doc_prompt = (NOF_CLASSES_PROMPT_DOCSTRING if classes else
+                  NOF_BEYOND_PROMPT_DOCSTRING if beyond else
                   NOF_QUAD_PROMPT_DOCSTRING if quad else
-                  NOF_INTER_AB_PROMPT_DOCSTRING if inter else
+                  (NOF_INTER_PHYSICS_PROMPT_DOCSTRING if prompt_set == 'physics'
+                   else NOF_INTER_AB_PROMPT_DOCSTRING) if inter else
                   NOF_API_PROMPT_DOCSTRING if prompt_set == 'api' else
+                  NOF_AB_PHYSICS_PROMPT_DOCSTRING if prompt_set == 'physics' else
                   NOF_AB_PROMPT_DOCSTRING)
     if residual and not (beyond or quad or inter):
         sys_prompt = sys_prompt + NOF_RESIDUAL_NOTE
@@ -810,6 +1027,8 @@ def cli() -> None:
                         help='Upper bond-length bound in Angstrom (nof, default: none, all geometries)')
     parser.add_argument('--nof-live-tol', type=float, default=1e-3,
                         help='Drop rows with sqrt(n_p*n_q) below this (nof, default: 1e-3)')
+    parser.add_argument('--nof-classes', action='store_true',
+                        help='fit the 2-RDM element classes PNOF5 leaves at zero: three-distinct-index, four-distinct-index and pppq (nof, default: off)')
     parser.add_argument('--nof-beyond', action='store_true',
                         help='one joint search over J, K, L and the four-index '
                              'elements, scored on the fully reconstructed energy')
@@ -847,9 +1066,13 @@ def cli() -> None:
                              'default: Powell)')
     parser.add_argument('--nof-full-d', action='store_true',
                         help='enforce the full D condition inside the fit, not only in the final polish (nof, default: off)')
-    parser.add_argument('--nof-prompt', choices=('default', 'api'), default='default',
+    parser.add_argument('--nof-prompt', choices=('default', 'api', 'physics'),
+                        default='default',
                         help='prompt wording for the J/K/L search (nof, default: default; '
-                             "'api' states the trace and positive-semidefinite conditions)")
+                             "'api' states the trace and positive-semidefinite conditions; "
+                             "'physics' names the physics and the energy baseline to beat)")
+    parser.add_argument('--nof-d-tol', type=float, default=None,
+                        help='tolerance on the most negative eigenvalue of D before a candidate is rejected (nof, default: max(1e-6, 1e-3 x the reference floor))')
     parser.add_argument('--nof-soft-d', action='store_true',
                         help='keep D as a penalty only; do not reject a candidate whose D is not positive semidefinite (nof, default: off = hard reject)')
     parser.add_argument('--nof-psd-polish', action='store_true',
@@ -858,6 +1081,13 @@ def cli() -> None:
                         help='search a correction added to the PNOF5 baseline (-2ab, ab, sqrt(ab)) instead of the blocks themselves (nof, default: off)')
     parser.add_argument('--nof-energy-gate', action='store_true',
                         help='reject any candidate whose energy error is above the PNOF5 baseline (nof, default: off)')
+    parser.add_argument('--nof-no-pairing', action='store_true',
+                        help='put every orbital in one subspace instead of the mutual-information pairing, so every orbital pair becomes a learned row (nof, default: off)')
+    parser.add_argument('--nof-weight-by-magnitude', type=float, default=None,
+                        metavar='EPS', dest='nof_mag_eps',
+                        help='weight each row by |target| + EPS*mean|target| instead of counting rows equally (nof, default: off; 0.1 keeps the near-zero rows from dominating without reproducing the pairing)')
+    parser.add_argument('--nof-target-floor', type=float, default=None, metavar='T',
+                        help='drop rows whose largest |target| is below T and hold them at zero cumulant, selecting the learned pairs by magnitude instead of by the pairing (nof, default: off; 0.1 is contamination-free for N2)')
     parser.add_argument('--nof-seeds', choices=sorted(NOF_SEED_SETS), default='strong',
                         help='strong: seed the islands with the known functional '
                              'form  |  minimal: start only from the dummy body so '
@@ -877,6 +1107,8 @@ def cli() -> None:
     if args.max_tokens is None:
         args.max_tokens = 16000 if args.backend == 'claude' else 512
 
+    if args.nof_no_pairing and (args.nof_quad or args.nof_beyond):
+        parser.error('--nof-no-pairing leaves one subspace, which has no four-index keys; it cannot be combined with --nof-quad or --nof-beyond')
     if args.nof_data_dir is not None and len(args.nof_molecule) > 1:
         parser.error('--nof-data-dir reads one stored scan, so it takes a single '
                      '--nof-molecule')
@@ -918,10 +1150,15 @@ def cli() -> None:
         psd_polish=args.nof_psd_polish,
         residual=args.nof_residual,
         energy_gate=args.nof_energy_gate,
+        no_pairing=args.nof_no_pairing,
+        mag_eps=args.nof_mag_eps,
+        target_floor=args.nof_target_floor,
+        d_tol=args.nof_d_tol,
         timeout_seconds=args.timeout,
         inter=args.nof_inter,
         quad=args.nof_quad,
         beyond=args.nof_beyond,
+        classes=args.nof_classes,
         quad_base=args.nof_quad_base,
     )
 
