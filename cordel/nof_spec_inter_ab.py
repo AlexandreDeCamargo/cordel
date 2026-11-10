@@ -59,8 +59,19 @@ def _rdm2(n_data, pred, pair_ids, ls, geo, norb):
     yield from _rdm2_batch(n_data, pred, pair_ids, ls, geo, norb)
 
 
-def _nrep(g_func, params, nrep, tol_override=None):
-    trace_err, lam, bad = 0.0, 0.0, False
+def _min_eig_blocks(D, norb):
+    idx = np.arange(norb)
+    diag = idx * norb + idx
+    p, r = np.triu_indices(norb, 1)
+    i1, i2 = p * norb + r, r * norb + p
+    lam_l = np.linalg.eigvalsh(D[:, diag[:, None], diag[None, :]]).min(axis=1)
+    a, d, b = D[:, i1, i1], D[:, i2, i2], D[:, i1, i2]
+    lam_2 = 0.5 * ((a + d) - np.sqrt((a - d) ** 2 + 4.0 * b * b))
+    return np.minimum(lam_l, lam_2.min(axis=1))
+
+
+def _nrep(g_func, params, nrep, tol_override=None, trace_tol=None):
+    trace_err, lam, bad, bad_tr = 0.0, 0.0, False, False
     for info in nrep:
         n_data = np.asarray(info['n_data'], dtype=np.float64)
         feats = np.asarray(info['features'], dtype=np.float64)
@@ -71,21 +82,24 @@ def _nrep(g_func, params, nrep, tol_override=None):
         try:
             sub = _rows(g_func, params, feats)
         except Exception:
-            return np.inf, np.inf, True
+            return np.inf, np.inf, True, True
         ok = np.all(np.isfinite(sub), axis=1)
         nelec = float(np.round(n_data[0].sum()))
         target = nelec * (nelec - 1.0)
         tol = (float(tol_override) if tol_override is not None
                else max(1e-6, 1e-3 * abs(float(info.get('sdp_floor', 0.0)))))
         batch = _rdm2_batch(n_data, sub[ok], pair_ids[ok], ls[ok], geo[ok], norb)
-        te = float(np.sum((np.einsum('gppqq->g', batch) - target) ** 2))
-        w = np.linalg.eigvalsh(_dmat(batch, norb)).min(axis=1)
+        tr_dev = np.einsum('gppqq->g', batch) - target
+        te = float(np.sum(tr_dev ** 2))
+        if trace_tol is not None:
+            bad_tr = bad_tr or float(np.abs(tr_dev).max()) > float(trace_tol)
+        w = _min_eig_blocks(_dmat(batch, norb), norb)
         lm = float(np.maximum(-w, 0.0).sum())
         worst = float((-w).max())
         bad = bad or worst > tol
         trace_err += te / ngeo
         lam += lm / ngeo
-    return trace_err / len(nrep), lam / len(nrep), bad
+    return trace_err / len(nrep), lam / len(nrep), bad, bad_tr
 
 
 def _lam_residual(g_func, params, nrep):
@@ -103,20 +117,9 @@ def _lam_residual(g_func, params, nrep):
             return np.inf
         ok = np.all(np.isfinite(sub), axis=1)
         tol = max(1e-6, 1e-3 * abs(float(info.get('sdp_floor', 0.0))))
-        shift = np.eye(norb * norb) * tol
-        mats = _dmat(_rdm2_batch(n_data, sub[ok], pair_ids[ok], ls[ok],
-                                 geo[ok], norb), norb) + shift
-        failed = []
-        for i, m in enumerate(mats):
-            try:
-                np.linalg.cholesky(m)
-            except np.linalg.LinAlgError:
-                failed.append(i)
-        if failed:
-            w = np.linalg.eigvalsh(mats[failed]).min(axis=1)
-            acc = float(np.maximum(-w, 0.0).sum())
-        else:
-            acc = 0.0
+        w = _min_eig_blocks(_dmat(_rdm2_batch(n_data, sub[ok], pair_ids[ok],
+                                             ls[ok], geo[ok], norb), norb), norb) + tol
+        acc = float(np.maximum(-w, 0.0).sum())
         total += acc / ngeo
     return total / len(nrep)
 
@@ -183,6 +186,7 @@ def evaluate(g_func, data: dict) -> tuple:
     psd_polish_on = bool(data.get('psd_polish', False))
     energy_gate = bool(data.get('energy_gate', False))
     d_tol = data.get('d_tol')
+    trace_tol = data.get('trace_tol')
     powell = {'maxiter': 4000, 'xtol': 1e-8, 'ftol': 1e-8}
     psd_polish = {'maxiter': 200, 'xtol': 1e-6, 'ftol': 1e-6}
 
@@ -252,13 +256,15 @@ def evaluate(g_func, data: dict) -> tuple:
     totals = _total_errors(pred, data, geo_masks, e_scales)
     err = float(np.mean(per_block)) + float(np.mean(per_inter))
     viol = _violation(pred, a, b, row_masks)
-    tr_err, lam, bad = (_nrep(g_func, params_opt, nrep, d_tol)
-                        if nrep else (0.0, 0.0, False))
+    tr_err, lam, bad, bad_tr = (_nrep(g_func, params_opt, nrep, d_tol, trace_tol)
+                                if nrep else (0.0, 0.0, False, False))
     e_err = float(np.mean(totals))
     score = -(err + energy_w * e_err + penalty_w * viol
               + trace_w * tr_err + lam_w * lam)
     over_energy = e_err > e_ref
     if bad and not soft_d:
+        score = -np.inf
+    if bad_tr:
         score = -np.inf
     if over_energy:
         score = -np.inf
@@ -278,6 +284,7 @@ def evaluate(g_func, data: dict) -> tuple:
                 f'inequality penalty={viol:.2g}  negative eigenvalue={lam:.2g}'
                 f'{"  WARNING: D not positive semidefinite" if bad and soft_d else ""}'
                 f'{"  REJECTED: D not positive semidefinite" if bad and not soft_d else ""}'
+                f'{"  REJECTED: trace of the 2-RDM off N(N-1) by more than %g" % trace_tol if bad_tr else ""}'
                 f'{"  REJECTED: energy above the PNOF5 baseline" if over_energy else ""}  '
                 f'fitted params=[{fitted}]')
     return score, {'params_opt': params_opt.tolist(), 'rel_err': err,

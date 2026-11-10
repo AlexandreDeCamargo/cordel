@@ -69,6 +69,7 @@ def main(
     seeds: Sequence[str] | None = None,
     prompt_docstring: str | None = None,
     system_prompt: str | None = None,
+    no_thinking: bool = False,
 ) -> None:
     """Runs a CORDEL search."""
     if seeds is None:
@@ -172,6 +173,7 @@ def main(
             expert_parallel=expert_parallel,
             kv_cache_dtype=kv_cache_dtype,
             system_prompt=system_prompt,
+            no_thinking=no_thinking,
         )
     elif backend == "claude":
         llm = sampler_lib.ClaudeLLM(
@@ -230,6 +232,27 @@ NOF_SEEDS = [
 
 NOF_SEEDS_MINIMAL = []
 
+NOF_SEEDS_MULLER = [
+    """\
+    ab = np.maximum(a * b, 1e-300)
+    return (0.0 * ab, ab - ab ** (0.5 * params[0]), 0.0 * ab)
+""",
+    """\
+    ab = np.maximum(a * b, 1e-300)
+    return (params[1] * ab, ab - ab ** (0.5 * params[0]), 0.0 * ab)
+""",
+]
+
+NOF_SEEDS_EXACT = [
+    """\
+    ab = np.maximum(a * b, 1e-300)
+    fJ = (-(a * (1 - a) + b * (1 - b)) / 9.0
+          + (params[1] - 0.010581) * (a + b - 1.4)
+          + (params[2] - 0.004995) * (ab + (a * a + b * b) / 18.0 - 49.0 / 90.0))
+    return (fJ, (params[3] - 0.000828) * (ab - np.sqrt(ab)), params[4] * np.sqrt(ab))
+""",
+]
+
 NOF_RESIDUAL_SEEDS = [
     """\
     z = np.zeros_like(a)
@@ -248,6 +271,20 @@ NOF_RESIDUAL_NOTE = (
 
 NOF_RESIDUAL_DOC = (' The three outputs are corrections added to the baseline '
                     '(-2*a*b, a*b, sqrt(a*b)); three zeros reproduce it.')
+
+NOF_PENALTY_NOTE = (
+    "\n\nHow the score is built in this run (every earlier version lists the four terms):\n"
+    "score = -(fit + sum + ineq + total). fit is the relative error of the three "
+    "outputs. The other three are penalties that are zero when their condition holds:\n"
+    "- sum depends on output 1 only. The rows are grouped into samples, and for each "
+    "sample the sum of output 1 over its rows must equal a fixed value set by the data.\n"
+    "- ineq depends on outputs 1 and 2 only. On every row it requires "
+    "4*a*b + 2*out1 >= abs(2*out2 - 2*a*b).\n"
+    "- total is how much a hidden total built from all three outputs is worse than a "
+    "fixed reference; it is zero when the total matches or beats the reference.\n"
+    "A nonzero penalty does not discard a candidate, but it lowers the score by its "
+    "value. Fix the largest term first."
+)
 
 
 NOF_INTER_SEEDS = [
@@ -269,7 +306,8 @@ NOF_INTER_SEEDS = [
 ]
 
 
-NOF_SEED_SETS = {'strong': NOF_SEEDS, 'minimal': NOF_SEEDS_MINIMAL}
+NOF_SEED_SETS = {'strong': NOF_SEEDS, 'minimal': NOF_SEEDS_MINIMAL,
+                 'muller': NOF_SEEDS_MULLER, 'exact': NOF_SEEDS_EXACT}
 
 NOF_AB_PROMPT_DOCSTRING = (
     'Vectorized function of arrays a, b in [0, 1] with a >= b, returning a tuple '
@@ -301,7 +339,7 @@ NOF_AB_SYSTEM_PROMPT = (
     "First write a short diagnosis in plain prose, 2-4 sentences: which output "
     "has the largest error, what the fitted parameters of the earlier versions "
     "suggest (for example, a parameter fitted to about zero marks a term that "
-    "does nothing), and the single change you will make.\n\n"
+    "does nothing), and what you will change.\n\n"
     "Then give the function body in one ```python block that starts at the "
     "beginning of a line, not indented and not inside a list. Write only "
     "executable statements and a return: no def line, docstring, or comments.\n\n"
@@ -441,8 +479,7 @@ NOF_AB_PHYSICS_SYSTEM_PROMPT = (
     "goal. The three block errors are reported as diagnostics; a candidate with "
     "smaller block errors and a larger energy error is a step backwards.\n\n"
     "The reconstructed two-particle density matrix must stay positive semidefinite. "
-    "Candidates that violate this are rejected outright and the rejection is stated "
-    "in the feedback. The reference functional sits exactly on the edge of that "
+    "{gate} The reference functional sits exactly on the edge of that "
     "constraint, so lowering the energy by pushing further in the same direction "
     "leaves the physical region; a genuine improvement has to come from a different "
     "shape, not a larger coefficient.\n\n"
@@ -472,6 +509,7 @@ NOF_AB_PHYSICS_SYSTEM_PROMPT = (
     "- All three blocks vanish as a*b goes to zero.\n"
     "- Fractional powers are worth trying, not only polynomials.\n"
     "- The three blocks need not share a functional form."
+    "Four facts about this data, measured rather than assumed:\n- Block error and energy error are different objectives. Reproducing the three blocks exactly gives an energy error of {exact:.4g}, while the reference functional PNOF5 reaches {baseline:.4g} on this system. Driving the block errors down is therefore not by itself evidence of progress.\n- Within a fitted pair the two occupations very nearly sum to one: |1 - (a + b)| stays below {closure:.2g} everywhere in this data. That small deviation is where the reference functional's error originates.\n- The error is not spread evenly. {short:.0%} of the reference's total deviation comes from rows where the two occupations are far apart, mean a - b of {gap:.3g}. Where they are close, mean a - b of {gap_cold:.3g}, the reference is already accurate. A term that is large at a = b therefore acts where it is least needed; a correction scaling with a - b acts where the error is.\n- The third output is a magnitude. Its physical sign is a property of the wavefunction, is removed from the target before fitting and restored during reconstruction, so return a non-negative magnitude and do not try to produce sign structure."
 )
 
 
@@ -508,8 +546,7 @@ NOF_INTER_PHYSICS_SYSTEM_PROMPT = (
     "and are concentrated on a minority of pairs: most are near zero and a few are "
     "large. A term that is nonzero everywhere will not help.\n\n"
     "The reconstructed two-particle density matrix must stay positive semidefinite. "
-    "Candidates that violate this are rejected outright and the rejection is stated "
-    "in the feedback.\n\n"
+    "{gate}\n\n"
     "Each earlier version has a docstring with its results: the score, the relative "
     "error of each block, the energy error with the reference value beside it, the "
     "inequality penalty, and the fitted value of every parameter it uses.\n\n"
@@ -534,6 +571,7 @@ NOF_INTER_PHYSICS_SYSTEM_PROMPT = (
     "Hints about the search space, not the answer:\n"
     "- The s = 1 and s = 0 rows need not share a functional form.\n"
     "- Fractional powers are worth trying, not only polynomials."
+    "Four facts about this data, measured rather than assumed:\n- Block error and energy error are different objectives. Reproducing the three blocks exactly gives an energy error of {exact:.4g}, while the reference functional PNOF5 reaches {baseline:.4g} on this system. Driving the block errors down is therefore not by itself evidence of progress.\n- Within a fitted pair the two occupations very nearly sum to one: |1 - (a + b)| stays below {closure:.2g} everywhere in this data. That small deviation is where the reference functional's error originates.\n- The error is not spread evenly. {short:.0%} of the reference's total deviation comes from rows where the two occupations are far apart, mean a - b of {gap:.3g}. Where they are close, mean a - b of {gap_cold:.3g}, the reference is already accurate. A term that is large at a = b therefore acts where it is least needed; a correction scaling with a - b acts where the error is.\n- The third output is a magnitude. Its physical sign is a property of the wavefunction, is removed from the target before fitting and restored during reconstruction, so return a non-negative magnitude and do not try to produce sign structure."
 )
 
 
@@ -739,6 +777,47 @@ NOF_QUAD_SYSTEM_PROMPT = (
 )
 
 
+NOF_PHYSICS_GATE_HARD = (
+    "Candidates that violate this are rejected outright and the rejection is "
+    "stated in the feedback."
+)
+
+NOF_PHYSICS_GATE_SOFT = (
+    "Violating this does not reject a candidate in this run; the violation is "
+    "reported in the feedback and the score is kept. Treat it as a defect to "
+    "remove, since a reconstruction outside the physical region can reach a low "
+    "energy without describing any real state."
+)
+
+
+def _prompt_facts(data):
+    feats = np.asarray(data['features'], dtype=np.float64)
+    tg = np.asarray(data['targets'], dtype=np.float64)
+    jkl = np.asarray(data['jkl_int'], dtype=np.float64)
+    sgn = np.asarray(data['sign'], dtype=np.float64)
+    geo = np.asarray(data['geo'], dtype=np.int64)
+    e0 = np.asarray(data['e_base'], dtype=np.float64)
+    ef = np.asarray(data['e_fci'], dtype=np.float64)
+    keep = (feats[:, 3] > 0.5) if feats.shape[1] > 3 else np.ones(len(feats), bool)
+    w = 2.0 * (tg[:, 0] * jkl[:, 0] + tg[:, 1] * jkl[:, 1]
+               + tg[:, 2] * sgn * jkl[:, 2]) * keep
+    e = e0 + np.bincount(geo, weights=w, minlength=len(e0))
+    scale = float(np.mean(np.abs(e0 - ef)))
+    exact = float(np.mean(np.abs(e - ef))) / scale if scale > 0 else float('nan')
+    closure = float(np.max(np.abs(1.0 - (feats[keep, 0] + feats[keep, 1]))))
+    ab = np.maximum(feats[:, 0] * feats[:, 1], 0.0)
+    pn = np.column_stack([-2.0 * ab, ab, np.sqrt(ab)]) * keep[:, None]
+    wp = 2.0 * (pn[:, 0] * jkl[:, 0] + pn[:, 1] * jkl[:, 1] + pn[:, 2] * sgn * jkl[:, 2])
+    dp = np.abs(e0 + np.bincount(geo, weights=wp, minlength=len(e0)) - ef)
+    half = len(dp) // 2
+    short = float(dp[:half].sum() / dp.sum()) if dp.sum() > 0 else float('nan')
+    hot = keep & (geo < half)
+    cold = keep & (geo >= half)
+    gap = float(np.mean(feats[hot, 0] - feats[hot, 1])) if hot.any() else float('nan')
+    gap_cold = float(np.mean(feats[cold, 0] - feats[cold, 1])) if cold.any() else float('nan')
+    return exact, closure, short, gap, gap_cold
+
+
 def _pnof5_energy_error(data):
     if 'jkl_int' not in data:
         return float('nan')
@@ -757,6 +836,19 @@ def _pnof5_energy_error(data):
                          minlength=len(e0))
     scale = float(np.mean(np.abs(e0 - ef)))
     return float(np.mean(np.abs(e - ef))) / scale if scale > 0 else float('nan')
+
+
+def _pnof5_reference_error(molecules, basis, r_range, n_geom, rmin, rmax,
+                           live_tol, method, doci_orbitals, use_mom, calc_dir):
+    try:
+        ref = [nof_data.precompute_nof_reference(
+            molecule=m, basis=basis, r_range=r_range, n_geom=n_geom,
+            rmin=rmin, rmax=rmax, live_tol=live_tol, method=method,
+            doci_orbitals=doci_orbitals, use_mom=use_mom, calc_dir=calc_dir)
+            for m in molecules]
+        return _pnof5_energy_error(nof_data.stack_systems(ref))
+    except Exception:
+        return float('nan')
 
 
 def run_nof(
@@ -794,11 +886,19 @@ def run_nof(
     energy_weight: float = 0.0,
     optimizer: str = 'Powell',
     full_d: bool = False,
+    no_thinking: bool = False,
     soft_d: bool = False,
     psd_polish: bool = False,
     residual: bool = False,
     energy_gate: bool = False,
     no_pairing: bool = False,
+    penalty_loss: bool = False,
+    validity: bool = False,
+    validity_basis: str = '6-31g',
+    validity_geoms: str = '',
+    validity_margin: float = 0.1,
+    validity_weight: float = 0.0,
+    trace_tol: float | None = 1e-4,
     mag_eps: float | None = None,
     target_floor: float | None = None,
     d_tol: float | None = None,
@@ -841,8 +941,34 @@ def run_nof(
     data['psd_polish'] = psd_polish
     data['residual'] = residual
     data['energy_gate'] = energy_gate
+    data['validity'] = validity
+    data['no_pairing'] = no_pairing
+    data['penalty_loss'] = penalty_loss
+    if no_pairing:
+        data['e_pnof5_ref'] = _pnof5_reference_error(
+            molecules, basis, r_range, n_geom, rmin, rmax,
+            live_tol, method, doci_orbitals, use_mom, calc_dir)
+    data['validity_basis'] = validity_basis
+    data['validity_molecule'] = molecules[0]
+    if validity:
+        from cordel import pynof_check
+        rv = (tuple(float(x) for x in validity_geoms.split(','))
+              if validity_geoms else pynof_check.DEFAULT_GEOMS)
+        data['validity_r_values'] = rv
+        data['validity_margin'] = validity_margin
+        data['valid_w'] = validity_weight
+        d_list, p_list = pynof_check.curve_references(molecules[0], validity_basis, rv)
+        data['validity_e_doci'] = d_list
+        data['validity_e_pnof5'] = p_list
+        import numpy as _np
+        _p5 = float(_np.mean(_np.abs(_np.asarray(p_list) - _np.asarray(d_list))))
+        print('  validity curve: R = %s (%s/%s); PNOF5 misses DOCI by %.1f mHa '
+              'on average, collapse floor %.2f Ha below DOCI, weight %g'
+              % (', '.join('%.2f' % r for r in rv), molecules[0], validity_basis,
+                 1e3 * _p5, validity_margin, validity_weight))
     data['mag_eps'] = mag_eps
     data['d_tol'] = d_tol
+    data['trace_tol'] = trace_tol
     inputs = [(data,)]
     config = config_lib.Config()
 
@@ -853,7 +979,9 @@ def run_nof(
                        'optimizer': optimizer,
                        'full_d': full_d, 'soft_d': soft_d,
                        'psd_polish': psd_polish, 'residual': residual,
-                       'energy_gate': energy_gate, 'no_pairing': no_pairing, 'mag_eps': mag_eps, 'target_floor': target_floor, 'd_tol': d_tol,
+                       'energy_gate': energy_gate, 'no_pairing': no_pairing,
+                       'penalty_loss': penalty_loss, 'validity': validity,
+                       'validity_basis': validity_basis, 'mag_eps': mag_eps, 'target_floor': target_floor, 'd_tol': d_tol,
                        'systems': [{
                 'molecule': s['molecule'],
                 'basis': basis,
@@ -881,12 +1009,22 @@ def run_nof(
                   NOF_BEYOND_SYSTEM_PROMPT if beyond else
                   NOF_QUAD_SYSTEM_PROMPT if quad else
                   (NOF_INTER_PHYSICS_SYSTEM_PROMPT.format(
-                      baseline=_pnof5_energy_error(data))
+                      baseline=_pnof5_reference_error(
+                          molecules, basis, r_range, n_geom, rmin, rmax,
+                          live_tol, method, doci_orbitals, use_mom, calc_dir),
+                      gate=(NOF_PHYSICS_GATE_SOFT if (soft_d or penalty_loss) else NOF_PHYSICS_GATE_HARD),
+                      **dict(zip(('exact', 'closure', 'short', 'gap', 'gap_cold'),
+                                _prompt_facts(data))))
                    if prompt_set == 'physics' else NOF_INTER_AB_SYSTEM_PROMPT)
                   if inter else
                   NOF_API_SYSTEM_PROMPT if prompt_set == 'api' else
                   NOF_AB_PHYSICS_SYSTEM_PROMPT.format(
-                      baseline=_pnof5_energy_error(data))
+                      baseline=_pnof5_reference_error(
+                          molecules, basis, r_range, n_geom, rmin, rmax,
+                          live_tol, method, doci_orbitals, use_mom, calc_dir),
+                      gate=(NOF_PHYSICS_GATE_SOFT if (soft_d or penalty_loss) else NOF_PHYSICS_GATE_HARD),
+                      **dict(zip(('exact', 'closure', 'short', 'gap', 'gap_cold'),
+                                _prompt_facts(data))))
                   if prompt_set == 'physics' else
                   NOF_AB_SYSTEM_PROMPT)
     doc_prompt = (NOF_CLASSES_PROMPT_DOCSTRING if classes else
@@ -900,12 +1038,16 @@ def run_nof(
     if residual and not (beyond or quad or inter):
         sys_prompt = sys_prompt + NOF_RESIDUAL_NOTE
         doc_prompt = doc_prompt + NOF_RESIDUAL_DOC
+    if penalty_loss and prompt_set == 'default' and not (beyond or quad or inter):
+        sys_prompt = (sys_prompt.replace('an inequality penalty', 'the four terms of the score')
+                      + NOF_PENALTY_NOTE)
+        doc_prompt = doc_prompt.replace('plus an inequality penalty', 'plus three penalties')
     if prompt_set == 'api' and not (beyond or quad or inter):
-        gate = NOF_API_GATE_SOFT if soft_d else NOF_API_GATE_HARD
+        gate = NOF_API_GATE_SOFT if (soft_d or penalty_loss) else NOF_API_GATE_HARD
         if energy_weight > 0.0:
             gate = gate + NOF_API_ENERGY
         sys_prompt = sys_prompt.replace(NOF_API_GATE_HARD, gate)
-        if soft_d:
+        if soft_d or penalty_loss:
             doc_prompt = doc_prompt.replace(NOF_API_DOC_GATE,
                                             NOF_API_DOC_GATE_SOFT)
         if energy_weight > 0.0:
@@ -940,6 +1082,7 @@ def run_nof(
                NOF_SEED_SETS[seed_set]),
         prompt_docstring=doc_prompt,
         system_prompt=sys_prompt,
+        no_thinking=no_thinking,
     )
 
     try:
@@ -968,6 +1111,9 @@ def cli() -> None:
                         help='Ollama server URL (ignored for vllm, default: http://localhost:11434)')
     parser.add_argument('--tensor-parallel-size', type=int, default=1,
                         help='Number of GPUs for vLLM tensor parallelism (default: 1)')
+    parser.add_argument('--no-thinking', action='store_true',
+                        help='disable the reasoning block for thinking models via the '
+                             'chat template (vllm, default: thinking on)')
     parser.add_argument('--reasoning-effort', choices=['low', 'medium', 'high', 'xhigh', 'max'],
                         default=None,
                         help='Reasoning effort for reasoning models; xhigh and max are '
@@ -1081,6 +1227,8 @@ def cli() -> None:
                         help='search a correction added to the PNOF5 baseline (-2ab, ab, sqrt(ab)) instead of the blocks themselves (nof, default: off)')
     parser.add_argument('--nof-energy-gate', action='store_true',
                         help='reject any candidate whose energy error is above the PNOF5 baseline (nof, default: off)')
+    parser.add_argument('--nof-penalty-loss', action='store_true',
+                        help='penalize trace, 2x2 D and energy above PNOF5 in the loss and score instead of rejecting (nof, default: off)')
     parser.add_argument('--nof-no-pairing', action='store_true',
                         help='put every orbital in one subspace instead of the mutual-information pairing, so every orbital pair becomes a learned row (nof, default: off)')
     parser.add_argument('--nof-weight-by-magnitude', type=float, default=None,
@@ -1088,6 +1236,22 @@ def cli() -> None:
                         help='weight each row by |target| + EPS*mean|target| instead of counting rows equally (nof, default: off; 0.1 keeps the near-zero rows from dominating without reproducing the pairing)')
     parser.add_argument('--nof-target-floor', type=float, default=None, metavar='T',
                         help='drop rows whose largest |target| is below T and hold them at zero cumulant, selecting the learned pairs by magnitude instead of by the pairing (nof, default: off; 0.1 is contamination-free for N2)')
+    parser.add_argument('--nof-validity', action='store_true',
+                        help='reject candidates whose variationally optimised energy collapses below the PNOF5 reference, checked with PyNOF (nof, default: off)')
+    parser.add_argument('--nof-validity-basis', default='6-31g',
+                        help='basis for the PyNOF validity check (nof, default: 6-31g)')
+    parser.add_argument('--nof-validity-geoms', default='',
+                        help='comma-separated bond lengths for the validity curve '
+                             '(nof, default: 1.1,1.4,1.8,2.2,3.0)')
+    parser.add_argument('--nof-validity-margin', type=float, default=0.1,
+                        help='reject when E_opt falls this far below E_DOCI at any '
+                             'geometry, in Ha (nof, default: 0.1)')
+    parser.add_argument('--nof-trace-tol', type=float, default=1e-6,
+                        help='reject when |Tr Gamma - N(N-1)| exceeds this at any geometry; '
+                             'negative disables (nof, default: 1e-8)')
+    parser.add_argument('--nof-validity-weight', type=float, default=0.0,
+                        help='weight on mean |E_opt - E_DOCI| in the loss '
+                             '(nof, default: 0 = reject only)')
     parser.add_argument('--nof-seeds', choices=sorted(NOF_SEED_SETS), default='strong',
                         help='strong: seed the islands with the known functional '
                              'form  |  minimal: start only from the dummy body so '
@@ -1146,11 +1310,19 @@ def cli() -> None:
         energy_weight=args.nof_energy_weight,
         optimizer=args.nof_optimizer,
         full_d=args.nof_full_d,
+        no_thinking=args.no_thinking,
         soft_d=args.nof_soft_d,
         psd_polish=args.nof_psd_polish,
         residual=args.nof_residual,
         energy_gate=args.nof_energy_gate,
         no_pairing=args.nof_no_pairing,
+        penalty_loss=args.nof_penalty_loss,
+        validity=args.nof_validity,
+        validity_basis=args.nof_validity_basis,
+        validity_geoms=args.nof_validity_geoms,
+        validity_margin=args.nof_validity_margin,
+        validity_weight=args.nof_validity_weight,
+        trace_tol=(None if args.nof_trace_tol < 0 else args.nof_trace_tol),
         mag_eps=args.nof_mag_eps,
         target_floor=args.nof_target_floor,
         d_tol=args.nof_d_tol,

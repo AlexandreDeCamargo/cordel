@@ -399,12 +399,12 @@ def quad_base_rdm2(rdm2):
     return out
 
 
-def _build_rows(n_data, rdm2, pairs, kmat):
+def _build_rows(n_data, rdm2, pairs, kmat, sign_pairs=None):
     n = n_data / 2.0
     delta = 0.5 * rdm2 - 0.5 * _hf_rdm2(n_data)
     norb = n_data.shape[1]
     same = _same_matrix(norb, pairs)
-    signs, anchors = _signs_and_anchors(n_data, rdm2, pairs)
+    signs, anchors = _signs_and_anchors(n_data, rdm2, sign_pairs or pairs)
     off = ~np.eye(norb, dtype=bool)
     active = [p for p in range(norb) if np.any((same[p] > 0.5) & off[p])]
 
@@ -512,8 +512,8 @@ def precompute_nof_reference(
 
     print(f'  smallest relative occupation gap: {degeneracy:.3e}')
 
-    pairs = ([list(range(n_data.shape[1]))] if no_pairing
-             else _mi_pairing(n_data, mi))
+    mi_pairs = _mi_pairing(n_data, mi)
+    pairs = [list(range(n_data.shape[1]))] if no_pairing else mi_pairs
     print(f'  subspaces: {pairs}')
 
     n = n_data / 2.0
@@ -525,10 +525,11 @@ def precompute_nof_reference(
 
     kmat = exchange_matrices(ints)
     features, anchors, targets, pair_ids, ls_sign, active = _build_rows(
-        n_data, rdm2, pairs, kmat)
+        n_data, rdm2, pairs, kmat, sign_pairs=mi_pairs)
     ngeo, norb = n_data.shape
     geo = np.tile(np.arange(ngeo), len(pair_ids) // ngeo)
     a, b = features[:, 0], features[:, 1]
+    same_rows = (features, targets, pair_ids, ls_sign, geo)
     if target_floor is not None:
         npair = len(pair_ids) // ngeo
         mag = np.abs(targets).max(axis=1)
@@ -539,7 +540,6 @@ def precompute_nof_reference(
         pair_ids, ls_sign, geo = pair_ids[keep], ls_sign[keep], geo[keep]
         a, b = features[:, 0], features[:, 1]
     live = np.sqrt(np.maximum(a * b, 0.0)) > live_tol
-    same_rows = (features, targets, pair_ids, ls_sign, geo)
     features, anchors, targets = features[live], anchors[live], targets[live]
     pair_ids, ls_sign, geo = pair_ids[live], ls_sign[live], geo[live]
 

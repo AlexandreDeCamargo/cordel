@@ -18,6 +18,7 @@ from cordel import programs_database
 
 def _clean_llm_output(text: str) -> str:
     text = re.sub(r'<think>.*?</think>', '', text, flags=re.DOTALL)
+    text = text.split('</think>')[-1]
     fences = re.findall(r'```(?:python|py)?\s*\n(.*?)```', text, flags=re.DOTALL)
     if fences:
         return textwrap.dedent(fences[-1]).strip()
@@ -259,6 +260,7 @@ class VLLMLLMClass(LLM):
         expert_parallel: bool = False,
         kv_cache_dtype: str | None = None,
         system_prompt: str | None = None,
+        no_thinking: bool = False,
     ) -> None:
         super().__init__(samples_per_prompt)
         if system_prompt is not None:
@@ -269,6 +271,7 @@ class VLLMLLMClass(LLM):
             raise ImportError("vLLM not installed. Run: pip install vllm")
 
         self._reasoning_effort = reasoning_effort
+        self._no_thinking = no_thinking
         print(f"[VLLMLLMClass] Loading model: {model}  (this may take a minute…)")
         engine_args = {
             'model': model,
@@ -324,6 +327,8 @@ class VLLMLLMClass(LLM):
             prompts = [{'prompt_token_ids': token_ids}]
         else:
             template_kwargs = dict(tokenize=False, add_generation_prompt=True)
+            if self._no_thinking:
+                template_kwargs['enable_thinking'] = False
             if self._reasoning_effort is not None:
                 template_kwargs["reasoning_effort"] = self._reasoning_effort
             try:
@@ -344,7 +349,17 @@ class VLLMLLMClass(LLM):
                 answers.append(final)
             return answers
         if not self._harmony:
-            return [o.text for o in outputs[0].outputs]
+            answers = []
+            for o in outputs[0].outputs:
+                full = full_prompt + o.text
+                if full.rfind('<think>') > full.rfind('</think>'):
+                    print(f'  [vllm] reasoning not closed after {len(o.token_ids)} tokens '
+                          f'(finish={o.finish_reason}); raise --max-tokens if this repeats')
+                    answers.append('')
+                    continue
+                print(f'  [vllm] {len(o.token_ids)} tokens (finish={o.finish_reason})')
+                answers.append(o.text)
+            return answers
         answers = []
         for o in outputs[0].outputs:
             final = _harmony_final(self._tokenizer, o.token_ids)

@@ -50,8 +50,32 @@ def _rdm2(n_data, pred, pair_ids, ls, geo, norb):
     yield from _rdm2_batch(n_data, pred, pair_ids, ls, geo, norb)
 
 
-def _nrep(g_func, params, nrep, tol_override=None):
-    trace_err, lam, bad = 0.0, 0.0, False
+def _min_eig_blocks(D, norb):
+    p, r = np.triu_indices(norb, 1)
+    i1, i2 = p * norb + r, r * norb + p
+    a, d, b = D[:, i1, i1], D[:, i2, i2], D[:, i1, i2]
+    lam_2 = 0.5 * ((a + d) - np.sqrt((a - d) ** 2 + 4.0 * b * b))
+    return lam_2.min(axis=1)
+
+
+def _min_eig_pairs(n_data, pred, pair_ids, geo, norb):
+    p_, q_ = pair_ids // norb, pair_ids % norb
+    nn = n_data[:, :, None] * n_data[:, None, :]
+    jj = nn.copy()
+    kk = np.zeros_like(nn)
+    kk -= 0.5 * nn
+    for x, y in ((p_, q_), (q_, p_)):
+        np.add.at(jj, (geo, x, y), 2.0 * pred[:, 0])
+        np.add.at(kk, (geo, x, y), 2.0 * pred[:, 1])
+    p, r = np.triu_indices(norb, 1)
+    a, d = jj[:, p, r], jj[:, r, p]
+    b = 0.5 * (kk[:, p, r] + kk[:, r, p])
+    lam_2 = 0.5 * ((a + d) - np.sqrt((a - d) ** 2 + 4.0 * b * b))
+    return lam_2.min(axis=1)
+
+
+def _nrep(g_func, params, nrep, tol_override=None, trace_tol=None):
+    trace_err, lam, bad, bad_tr = 0.0, 0.0, False, False
     for info in nrep:
         n_data = np.asarray(info['n_data'], dtype=np.float64)
         feats = np.asarray(info['features'], dtype=np.float64)
@@ -65,21 +89,24 @@ def _nrep(g_func, params, nrep, tol_override=None):
             sub = np.column_stack([np.asarray(v, dtype=np.float64)
                                    * np.ones(len(feats)) for v in out])
         except Exception:
-            return np.inf, np.inf, True
+            return np.inf, np.inf, True, True
         ok = np.all(np.isfinite(sub), axis=1)
         nelec = float(np.round(n_data[0].sum()))
         target = nelec * (nelec - 1.0)
         tol = (float(tol_override) if tol_override is not None
                else max(1e-6, 1e-3 * abs(float(info.get('sdp_floor', 0.0)))))
         batch = _rdm2_batch(n_data, sub[ok], pair_ids[ok], ls[ok], geo[ok], norb)
-        te = float(np.sum((np.einsum('gppqq->g', batch) - target) ** 2))
-        w = np.linalg.eigvalsh(_dmat(batch, norb)).min(axis=1)
+        tr_dev = np.einsum('gppqq->g', batch) - target
+        te = float(np.sum(tr_dev ** 2))
+        if trace_tol is not None:
+            bad_tr = bad_tr or float(np.abs(tr_dev).max()) > float(trace_tol)
+        w = _min_eig_pairs(n_data, sub[ok], pair_ids[ok], geo[ok], norb)
         lm = float(np.maximum(-w, 0.0).sum())
         worst = float((-w).max())
         bad = bad or worst > tol
         trace_err += te / ngeo
         lam += lm / ngeo
-    return trace_err / len(nrep), lam / len(nrep), bad
+    return trace_err / len(nrep), lam / len(nrep), bad, bad_tr
 
 
 def _lam_residual(g_func, params, nrep):
@@ -100,20 +127,30 @@ def _lam_residual(g_func, params, nrep):
             return np.inf
         ok = np.all(np.isfinite(sub), axis=1)
         tol = max(1e-6, 1e-3 * abs(float(info.get('sdp_floor', 0.0))))
-        shift = np.eye(norb * norb) * tol
-        mats = _dmat(_rdm2_batch(n_data, sub[ok], pair_ids[ok], ls[ok],
-                                 geo[ok], norb), norb) + shift
-        failed = []
-        for i, m in enumerate(mats):
-            try:
-                np.linalg.cholesky(m)
-            except np.linalg.LinAlgError:
-                failed.append(i)
-        if failed:
-            w = np.linalg.eigvalsh(mats[failed]).min(axis=1)
-            acc = float(np.maximum(-w, 0.0).sum())
-        else:
-            acc = 0.0
+        w = _min_eig_pairs(n_data, sub[ok], pair_ids[ok], geo[ok], norb) + tol
+        acc = float(np.maximum(-w, 0.0).sum())
+        total += acc / ngeo
+    return total / len(nrep)
+
+
+def _trace_residual(g_func, params, nrep, trace_tol):
+    total = 0.0
+    for info in nrep:
+        n_data = np.asarray(info['n_data'], dtype=np.float64)
+        feats = np.asarray(info['features'], dtype=np.float64)
+        geo = np.asarray(info['geo'], dtype=np.int64)
+        ngeo = n_data.shape[0]
+        nelec = float(np.round(n_data[0].sum()))
+        try:
+            out = g_func(feats[:, 0], feats[:, 1],
+                         np.asarray(params, dtype=np.float64))
+            j = np.asarray(out[0], dtype=np.float64) * np.ones(len(feats))
+        except Exception:
+            return np.inf
+        ok = np.isfinite(j)
+        dev = (2.0 * nelec - (n_data ** 2).sum(axis=1)
+               + np.bincount(geo[ok], weights=4.0 * j[ok], minlength=ngeo))
+        acc = float(np.maximum(np.abs(dev) - 0.5 * float(trace_tol), 0.0).sum())
         total += acc / ngeo
     return total / len(nrep)
 
@@ -153,7 +190,7 @@ def _total_error(pred, targets, scales, masks, rw=None):
         w = 1.0 / np.asarray(s, dtype=np.float64)
         r = np.ones_like(targets[m]) if rw is None else rw[m]
         num += float(np.sum(r * np.abs(pred[m] - targets[m]) * w))
-        den += float(np.sum(r * w))
+        den += float(np.sum(r * np.abs(targets[m]) * w))
     return num / den if den > 0.0 else np.inf
 
 
@@ -190,6 +227,28 @@ def _used_params(g_func, params, a, b, pred):
     return used
 
 
+def _validity(params, data):
+    import re
+    src = globals().get('__program__', '')
+    m = re.search(r'^def g\(.*?(?=^def |\Z)', src, re.M | re.S)
+    if not m:
+        return None, None, 'no g source'
+    body = m.group(0)
+    try:
+        from cordel import pynof_check
+    except Exception:
+        return None, None, 'pynof_check unavailable'
+    return pynof_check.check_curve(
+        body, params,
+        molecule=str(data.get('validity_molecule', 'N2')),
+        basis=str(data.get('validity_basis', '6-31g')),
+        r_values=tuple(data.get('validity_r_values', pynof_check.DEFAULT_GEOMS)),
+        no_pairing=bool(data.get('no_pairing', False)),
+        e_doci=data.get('validity_e_doci'),
+        e_pnof5=data.get('validity_e_pnof5'),
+        margin=float(data.get('validity_margin', 0.1)))
+
+
 @cordel.run
 def evaluate(g_func, data: dict) -> tuple:
     from scipy.optimize import minimize
@@ -200,15 +259,23 @@ def evaluate(g_func, data: dict) -> tuple:
     lam_w = 0.3
     energy_w = float(data.get('energy_w', 0.0))
     psd_w = 100.0
+    trace_opt_w = 100.0
     snap_slack = 0.01
     score_cap = 100.0
     method = str(data.get('optimizer', 'Powell'))
     full_d = bool(data.get('full_d', False))
     soft_d = bool(data.get('soft_d', False))
+    validity = bool(data.get('validity', False))
+    valid_w = float(data.get('valid_w', 0.0))
     psd_polish_on = bool(data.get('psd_polish', False))
     mag_eps = data.get('mag_eps')
     energy_gate = bool(data.get('energy_gate', False))
     d_tol = data.get('d_tol')
+    trace_tol = data.get('trace_tol')
+    penalty_loss = bool(data.get('penalty_loss', False))
+    pen_trace_w = 10
+    pen_d_w = 10
+    pen_e_w = 10
     xkey, fkey = (('xatol', 'fatol') if method == 'Nelder-Mead'
                   else ('xtol', 'ftol'))
     psd_polish = {'maxiter': 200, xkey: 1e-6, fkey: 1e-6}
@@ -244,7 +311,22 @@ def evaluate(g_func, data: dict) -> tuple:
             np.column_stack([-2.0 * _ab0, _ab0, np.sqrt(_ab0)]), data, e_scale)
     else:
         e_base_ref = np.inf
+    e_base_ref = float(data.get('e_pnof5_ref', e_base_ref))
     e_ref = e_base_ref if energy_gate else np.inf
+
+    def penalty_terms(p, pred):
+        t = d = e = 0.0
+        if np.isfinite(e_base_ref):
+            e = pen_e_w * max(_energy_error(pred, data, e_scale) - e_base_ref, 0.0)
+        if nrep:
+            d = pen_d_w * _lam_residual(g_func, p, nrep)
+            if trace_tol is not None:
+                t = pen_trace_w * _trace_residual(g_func, p, nrep, trace_tol)
+        return t, d, e
+
+    def penalties(p, pred):
+        t, d, e = penalty_terms(p, pred)
+        return e + d + t
 
     rng = np.random.default_rng(0)
 
@@ -255,10 +337,16 @@ def evaluate(g_func, data: dict) -> tuple:
         except ValueError:
             return 1e10
         err = _total_error(pred, targets, scales, masks, rw)
-        val = (err + penalty_w * _violation(pred, a, b, masks)
-               + energy_w * _energy_error(pred, data, e_scale))
+        if penalty_loss:
+            return err + penalties(p, pred)
+        val = (err + trace_opt_w * _trace_residual(g_func, p, nrep, trace_tol)
+               +energy_w * _energy_error(pred, data, e_scale) + psd_w * _lam_residual(g_func, p, nrep))
+        #val = (err + penalty_w * _violation(pred, a, b, masks)
+        #       + energy_w * _energy_error(pred, data, e_scale))
         if full_d and nrep:
             val += psd_w * _lam_residual(g_func, p, nrep)
+        if trace_tol is not None and nrep:
+            val += trace_opt_w * _trace_residual(g_func, p, nrep, trace_tol)
         return val
 
     best = None
@@ -285,15 +373,28 @@ def evaluate(g_func, data: dict) -> tuple:
     per_block = _errors(pred, targets, scales, masks)
     err = _total_error(pred, targets, scales, masks, rw)
     viol = _violation(pred, a, b, masks)
-    tr_err, lam, bad = (_nrep(g_func, params_opt, nrep, d_tol)
-                        if nrep else (0.0, 0.0, False))
+    tr_err, lam, bad, bad_tr = (_nrep(g_func, params_opt, nrep, d_tol, trace_tol)
+                                if nrep else (0.0, 0.0, False, False))
     e_err = _energy_error(pred, data, e_scale)
-    score = -(err + penalty_w * viol + trace_w * tr_err + lam_w * lam
-              + energy_w * e_err)
+    if penalty_loss:
+        pt, pd, pe = penalty_terms(params_opt, pred)
+        score = -(err + (pe + pd + pt))
+    else:
+        score = -(err + penalty_w * viol + trace_w * tr_err + lam_w * lam
+                  + energy_w * e_err)
     over_energy = e_err > e_ref
-    if bad and not soft_d:
+    if bad and not (soft_d or penalty_loss):
         score = -np.inf
-    if over_energy:
+    if bad_tr and not penalty_loss:
+        score = -np.inf
+    if over_energy and not penalty_loss:
+        score = -np.inf
+    p5_err_v, v_err_v, why = (_validity(params_opt, data) if validity
+                              else (None, None, ''))
+    bad_valid = bool(why)
+    if validity and v_err_v is not None:
+        score -= valid_w * v_err_v
+    if bad_valid:
         score = -np.inf
     over_cap = np.isfinite(score) and score < -score_cap
     if over_cap:
@@ -312,22 +413,43 @@ def evaluate(g_func, data: dict) -> tuple:
           f'energy={e_err:.4g} (baseline {e_base_ref:.4g})  '
           f'score={score:.6f}  p*=[{p_str}]  iters={best.nit}')
     fitted = ', '.join(f'{v:.4g}' if u else 'unused' for v, u in zip(params_opt, used))
-    note = ('  WARNING: D not positive semidefinite' if bad and soft_d
-            else '  REJECTED: D not positive semidefinite' if bad else '')
-    if over_energy:
-        note += ('  REJECTED: energy error %.4g above the PNOF5 baseline %.4g'
-                 % (e_err, e_ref))
+    if penalty_loss:
+        note = ''.join(s for c, s in ((bad, '  PENALIZED: inequality broken'),
+                                      (bad_tr, '  PENALIZED: sum condition broken'),
+                                      (pe > 0.0, '  PENALIZED: total worse than the reference'))
+                       if c)
+    else:
+        note = ('  WARNING: D not positive semidefinite' if bad and soft_d
+                else '  REJECTED: D not positive semidefinite' if bad else '')
+        if bad_tr:
+            note += '  REJECTED: trace of the 2-RDM off N(N-1) by more than %g' % trace_tol
+        if over_energy:
+            note += ('  REJECTED: energy error %.4g above the PNOF5 baseline %.4g'
+                     % (e_err, e_ref))
     if over_cap:
         note += '  REJECTED: loss above the %g cap' % score_cap
-    feedback = (f'score={score:.4g}  {blocks}  '
-                f'energy error={e_err:.4g} (reference functional {e_base_ref:.4g}, '
-                f'{"BELOW" if e_err < e_base_ref * 0.999 else "matching" if e_err < e_base_ref * 1.001 else "above"} it)  '
-                f'inequality penalty={viol:.2g}  trace error={tr_err:.2g}  '
-                f'negative eigenvalue={lam:.2g}{note}  '
-                f'fitted params=[{fitted}]')
+    if bad_valid:
+        note += '  REJECTED: %s' % why
+    elif validity and v_err_v is not None:
+        note += ('  variational |E-E_DOCI|=%.1f mHa over %d geometries '
+                 '(PNOF5 %.1f mHa, %s)'
+                 % (1e3 * v_err_v, len(data.get('validity_r_values', (1,))),
+                    1e3 * p5_err_v,
+                    'BEATS PNOF5' if v_err_v < p5_err_v else 'worse'))
+    if penalty_loss:
+        feedback = (f'score={score:.4g} = -(fit {err:.4g} + sum {pt:.4g} + ineq {pd:.4g} '
+                    f'+ total {pe:.4g})  {blocks}{note}  fitted params=[{fitted}]')
+    else:
+        feedback = (f'score={score:.4g}  {blocks}  '
+                    f'energy error={e_err:.4g} (reference functional {e_base_ref:.4g}, '
+                    f'{"BELOW" if e_err < e_base_ref * 0.999 else "matching" if e_err < e_base_ref * 1.001 else "above"} it)  '
+                    f'inequality penalty={viol:.2g}  trace error={tr_err:.2g}  '
+                    f'negative eigenvalue={lam:.2g}{note}  '
+                    f'fitted params=[{fitted}]')
     return score, {'params_opt': params_opt.tolist(), 'rel_err': err,
                    'per_block': per_block.tolist(), 'bound_viol': viol,
                    'trace_err': tr_err, 'neg_eig': lam,
+                   'v_err': v_err_v, 'p5_err': p5_err_v,
                    'feedback': feedback}
 
 

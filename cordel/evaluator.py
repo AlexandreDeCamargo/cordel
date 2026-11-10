@@ -223,7 +223,8 @@ class Sandbox:
         result_queue: multiprocessing.Queue,
     ) -> None:
         try:
-            namespace: dict = {'np': np, 'inf': float('inf')}
+            namespace: dict = {'np': np, 'inf': float('inf'),
+                               '__program__': program}
             exec(program, namespace)  # noqa: S102
 
             run_func = namespace[function_to_run]
