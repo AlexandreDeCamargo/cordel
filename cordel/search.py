@@ -272,19 +272,24 @@ NOF_RESIDUAL_NOTE = (
 NOF_RESIDUAL_DOC = (' The three outputs are corrections added to the baseline '
                     '(-2*a*b, a*b, sqrt(a*b)); three zeros reproduce it.')
 
+
 NOF_PENALTY_NOTE = (
-    "\n\nHow the score is built in this run (every earlier version lists the four terms):\n"
-    "score = -(fit + sum + ineq + total). fit is the relative error of the three "
-    "outputs. The other three are penalties that are zero when their condition holds:\n"
-    "- sum depends on output 1 only. The rows are grouped into samples, and for each "
-    "sample the sum of output 1 over its rows must equal a fixed value set by the data.\n"
-    "- ineq depends on outputs 1 and 2 only. On every row it requires "
-    "4*a*b + 2*out1 >= abs(2*out2 - 2*a*b).\n"
-    "- total is how much a hidden total built from all three outputs is worse than a "
-    "fixed reference; it is zero when the total matches or beats the reference.\n"
-    "A nonzero penalty does not discard a candidate, but it lowers the score by its "
-    "value. Fix the largest term first."
-)
+        ""
+        )
+#NOF_PENALTY_NOTE = (
+#    "\n\nHow the score is built in this run (every earlier version lists the four terms):\n"
+#    "score = -(fit + sum + ineq + total). fit is the relative error of the three "
+#    "outputs. The other three are penalties that are zero when their condition holds:\n"
+#    "- sum depends on output 1 only. The rows are grouped into samples, and for each "
+#    "sample the sum of output 1 over its rows must equal a fixed value set by the data.\n"
+#    "- ineq depends on outputs 1 and 2 only. On every row it requires "
+#    "4*a*b + 2*out1 >= abs(2*out2 - 2*a*b).\n"
+#    "- total is how much a hidden total built from all three outputs is worse than a "
+#    "fixed reference; it is zero when the total matches or beats the reference.\n"
+#    "A nonzero penalty does not discard a candidate, but it lowers the score by its "
+#    "value. Fix the largest term first."
+#)
+
 
 
 NOF_INTER_SEEDS = [
@@ -313,22 +318,43 @@ NOF_AB_PROMPT_DOCSTRING = (
     'Vectorized function of arrays a, b in [0, 1] with a >= b, returning a tuple '
     'of three arrays of the same shape. Scored by relative error against three '
     'hidden targets plus an inequality penalty; params[0..4] are fitted '
-    'automatically. All three targets vanish as a*b goes to zero. Fractional '
+    'automatically. Fractional '
     'powers are worth trying. Guard divisions and roots '
     '(e.g. np.sqrt(np.maximum(a * b, 0.0))).'
 )
 
 NOF_AB_SYSTEM_PROMPT = (
-    "You will be shown Python code ending with an incomplete function that maps "
-    "two numpy arrays (a, b) and a parameter vector params to a tuple of three "
-    "output arrays. Each earlier version has a docstring with its results: the "
-    "score (higher is better, 0 is perfect), the relative error of each of the "
-    "three outputs, an inequality penalty, and the fitted value of every "
-    "parameter it uses. When the rows come from several datasets the errors are "
-    "listed per dataset, and one set of params must fit every dataset at once.\n\n"
+    "The problem: a and b are the natural orbital occupation numbers per spin of "
+    "one orbital pair, both in [0, 1] with a >= b. Your function returns out1, "
+    "out2, out3, the J, K and L coefficients of the two-particle cumulant for that "
+    "pair. Together they reconstruct the two-particle reduced density matrix Gamma "
+    "and the total electronic energy. The goal is a functional whose energy beats "
+    "the reference functional PNOF5 while Gamma stays N-representable.\n\n"
+    "You will be shown Python code ending with an incomplete function. Each earlier "
+    "version has a docstring with its results: the score (higher is better, 0 is "
+    "perfect), the relative error of each of the three outputs, the four terms of "
+    "the score, and the fitted value of every parameter it uses.\n\n"
+    "How the score is built:\n"
+    "score = -(fit + trace + eig + energy). fit is the relative error of the three "
+    "outputs against the exact cumulant. The other three are penalties that are "
+    "zero when their condition holds:\n"
+    "- trace: at every geometry Tr Gamma must equal N(N-1). It depends on out1 (J) "
+    "only: the sum of out1 over the orbital pairs of a geometry must equal a fixed "
+    "value set by the occupations.\n"
+    "- eig: the D matrix must have no negative eigenvalue. It has two parts. "
+    "On every pair, out1 and out2 (J and K) must satisfy "
+    "4*a*b + 2*out1 >= abs(2*out2 - 2*a*b). "
+    "In addition, at every geometry the matrix with 2*a_p on the diagonal and "
+    "2*out3 (with its sign) between orbitals p and q must have no negative "
+    "eigenvalue. This second part couples all pairs at once; "
+    "abs(out3) <= sqrt(a*b) on each pair is necessary but not sufficient.\n"
+    "- energy: how much the energy error is above PNOF5's; it is zero when the "
+    "functional matches or beats PNOF5.\n"
+    "A nonzero penalty does not discard a candidate, but it lowers the score by its "
+    "value. Fix the largest term first.\n\n"
     "How params work:\n"
     "- params[0] to params[4] are five free constants, fitted automatically to "
-    "minimise the error. Write the shape of the function; all numeric "
+    "maximise the score. Write the shape of the function; all numeric "
     "coefficients must come from params.\n"
     "- A parameter can appear anywhere, including as an exponent, e.g. "
     "a ** params[2].\n"
@@ -336,22 +362,46 @@ NOF_AB_SYSTEM_PROMPT = (
     "forces them to share one value; use different indices for terms that "
     "should vary independently.\n"
     "- Only params[0] to params[4] exist.\n\n"
-    "First write a short diagnosis in plain prose, 2-4 sentences: which output "
-    "has the largest error, what the fitted parameters of the earlier versions "
-    "suggest (for example, a parameter fitted to about zero marks a term that "
-    "does nothing), and what you will change.\n\n"
+    "First write a short diagnosis in plain prose, 2-4 sentences: which term of "
+    "the score is largest and what you will change.\n\n"
     "Then give the function body in one ```python block that starts at the "
     "beginning of a line, not indented and not inside a list. Write only "
     "executable statements and a return: no def line, docstring, or comments.\n\n"
     "Rules for the code:\n"
-    "- a and b are arrays in [0, 1] with a >= b on every row; return a tuple of "
-    "exactly three arrays, each the same shape as a.\n"
+    "- Return a tuple of exactly three arrays, each the same shape as a.\n"
     "- Use np (numpy) operations only.\n"
-    "- Guard divisions and roots, e.g. np.sqrt(np.maximum(a * b, 0.0)).\n\n"
-    "Hints about the search space, not the answer:\n"
-    "- All three targets vanish as a*b goes to zero.\n"
-    "- Fractional powers are worth trying, not only polynomials."
 )
+#NOF_AB_SYSTEM_PROMPT = (
+#    "You will be shown Python code ending with an incomplete function that maps "
+#    "two numpy arrays (a, b) and a parameter vector params to a tuple of three "
+#    "output arrays. Each earlier version has a docstring with its results: the "
+#    "score (higher is better, 0 is perfect), the relative error of each of the "
+#    "three outputs, an inequality penalty, and the fitted value of every "
+#    "parameter it uses. When the rows come from several datasets the errors are "
+#    "listed per dataset, and one set of params must fit every dataset at once.\n\n"
+#    "How params work:\n"
+#    "- params[0] to params[4] are five free constants, fitted automatically to "
+#    "minimise the error. Write the shape of the function; all numeric "
+#    "coefficients must come from params.\n"
+#    "- A parameter can appear anywhere, including as an exponent, e.g. "
+#    "a ** params[2].\n"
+#    "- Each index is one independent constant. Reusing an index in two terms "
+#    "forces them to share one value; use different indices for terms that "
+#    "should vary independently.\n"
+#    "- Only params[0] to params[4] exist.\n\n"
+#    "First write a short diagnosis in plain prose, 2-4 sentences: which output "
+#    "has the largest error and what you will change.\n\n"
+#    "Then give the function body in one ```python block that starts at the "
+#    "beginning of a line, not indented and not inside a list. Write only "
+#    "executable statements and a return: no def line, docstring, or comments.\n\n"
+#    "Rules for the code:\n"
+#    "- a and b are arrays in [0, 1] with a >= b on every row; return a tuple of "
+#    "exactly three arrays, each the same shape as a.\n"
+#    "- Use np (numpy) operations only.\n"
+#    "- Guard divisions and roots, e.g. np.sqrt(np.maximum(a * b, 0.0)).\n\n"
+#    "Hints about the search space, not the answer:\n"
+#    "- Fractional powers are worth trying, not only polynomials."
+#)
 
 NOF_API_GATE_HARD = (
     "- POSITIVE SEMIDEFINITENESS IS A HARD GATE. A candidate whose D has a "

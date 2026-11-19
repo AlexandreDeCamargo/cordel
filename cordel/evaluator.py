@@ -3,6 +3,7 @@ import ast
 import copy
 import multiprocessing
 import sys
+import textwrap
 import time
 from collections.abc import Sequence
 from typing import Any
@@ -285,6 +286,7 @@ class Evaluator:
         self._timeout_seconds = timeout_seconds
         self._sandbox = Sandbox()
         self._on_register = on_register
+        self._seen_bodies = set()
 
     def analyse(
         self,
@@ -301,6 +303,15 @@ class Evaluator:
             preview = sample.strip()[:60] if sample.strip() else '(empty)'
             print(f'  [eval] EMPTY BODY after parsing: {preview}')
             return
+
+        try:
+            key = ast.unparse(ast.parse(textwrap.dedent(new_function.body)))
+        except SyntaxError:
+            key = new_function.body.strip()
+        if key in self._seen_bodies:
+            print(f'  [eval] SKIP: duplicate of an already evaluated body')
+            return
+        self._seen_bodies.add(key)
 
         scores_per_test: dict = {}
         result_metadata: dict = {}

@@ -74,6 +74,17 @@ def _min_eig_pairs(n_data, pred, pair_ids, geo, norb):
     return lam_2.min(axis=1)
 
 
+def _min_eig_pair_block(n_data, pred, pair_ids, ls, geo, norb):
+    p_, q_ = pair_ids // norb, pair_ids % norb
+    idx = np.arange(norb)
+    m = np.zeros((n_data.shape[0], norb, norb), dtype=np.float64)
+    m[:, idx, idx] = n_data
+    dl = 2.0 * pred[:, 2] * ls
+    np.add.at(m, (geo, p_, q_), dl)
+    np.add.at(m, (geo, q_, p_), dl)
+    return np.linalg.eigvalsh(m).min(axis=1)
+
+
 def _nrep(g_func, params, nrep, tol_override=None, trace_tol=None):
     trace_err, lam, bad, bad_tr = 0.0, 0.0, False, False
     for info in nrep:
@@ -100,8 +111,10 @@ def _nrep(g_func, params, nrep, tol_override=None, trace_tol=None):
         te = float(np.sum(tr_dev ** 2))
         if trace_tol is not None:
             bad_tr = bad_tr or float(np.abs(tr_dev).max()) > float(trace_tol)
-        w = _min_eig_pairs(n_data, sub[ok], pair_ids[ok], geo[ok], norb)
-        lm = float(np.maximum(-w, 0.0).sum())
+        w = np.minimum(
+            _min_eig_pairs(n_data, sub[ok], pair_ids[ok], geo[ok], norb),
+            _min_eig_pair_block(n_data, sub[ok], pair_ids[ok], ls[ok], geo[ok], norb))
+        lm =float(np.maximum(-w, 0.0).sum())
         worst = float((-w).max())
         bad = bad or worst > tol
         trace_err += te / ngeo
@@ -127,7 +140,9 @@ def _lam_residual(g_func, params, nrep):
             return np.inf
         ok = np.all(np.isfinite(sub), axis=1)
         tol = max(1e-6, 1e-3 * abs(float(info.get('sdp_floor', 0.0))))
-        w = _min_eig_pairs(n_data, sub[ok], pair_ids[ok], geo[ok], norb) + tol
+        w = np.minimum(
+            _min_eig_pairs(n_data, sub[ok], pair_ids[ok], geo[ok], norb),
+            _min_eig_pair_block(n_data, sub[ok], pair_ids[ok], ls[ok], geo[ok], norb)) + tol
         acc = float(np.maximum(-w, 0.0).sum())
         total += acc / ngeo
     return total / len(nrep)
@@ -414,9 +429,9 @@ def evaluate(g_func, data: dict) -> tuple:
           f'score={score:.6f}  p*=[{p_str}]  iters={best.nit}')
     fitted = ', '.join(f'{v:.4g}' if u else 'unused' for v, u in zip(params_opt, used))
     if penalty_loss:
-        note = ''.join(s for c, s in ((bad, '  PENALIZED: inequality broken'),
-                                      (bad_tr, '  PENALIZED: sum condition broken'),
-                                      (pe > 0.0, '  PENALIZED: total worse than the reference'))
+        note = ''.join(s for c, s in ((bad, '  PENALIZED: eig condition broken'),
+                                      (bad_tr, '  PENALIZED: trace condition broken'),
+                                      (pe > 0.0, '  PENALIZED: energy worse than PNOF5'))
                        if c)
     else:
         note = ('  WARNING: D not positive semidefinite' if bad and soft_d
@@ -437,8 +452,8 @@ def evaluate(g_func, data: dict) -> tuple:
                     1e3 * p5_err_v,
                     'BEATS PNOF5' if v_err_v < p5_err_v else 'worse'))
     if penalty_loss:
-        feedback = (f'score={score:.4g} = -(fit {err:.4g} + sum {pt:.4g} + ineq {pd:.4g} '
-                    f'+ total {pe:.4g})  {blocks}{note}  fitted params=[{fitted}]')
+        feedback = (f'score={score:.4g} = -(fit {err:.4g} + trace {pt:.4g} + eig {pd:.4g} '
+                    f'+ energy {pe:.4g})  {blocks}{note}  fitted params=[{fitted}]')
     else:
         feedback = (f'score={score:.4g}  {blocks}  '
                     f'energy error={e_err:.4g} (reference functional {e_base_ref:.4g}, '
