@@ -284,7 +284,6 @@ def evaluate(g_func, data: dict) -> tuple:
     valid_w = float(data.get('valid_w', 0.0))
     psd_polish_on = bool(data.get('psd_polish', False))
     mag_eps = data.get('mag_eps')
-    energy_gate = bool(data.get('energy_gate', False))
     d_tol = data.get('d_tol')
     trace_tol = data.get('trace_tol')
     penalty_loss = bool(data.get('penalty_loss', False))
@@ -320,19 +319,10 @@ def evaluate(g_func, data: dict) -> tuple:
                                     - np.asarray(data['e_fci']))))
                if 'jkl_int' in data else 0.0)
 
-    if e_scale > 0.0:
-        _ab0 = np.maximum(a * b, 0.0)
-        e_base_ref = _energy_error(
-            np.column_stack([-2.0 * _ab0, _ab0, np.sqrt(_ab0)]), data, e_scale)
-    else:
-        e_base_ref = np.inf
-    e_base_ref = float(data.get('e_pnof5_ref', e_base_ref))
-    e_ref = e_base_ref if energy_gate else np.inf
-
     def penalty_terms(p, pred):
         t = d = e = 0.0
-        if np.isfinite(e_base_ref):
-            e = pen_e_w * max(_energy_error(pred, data, e_scale) - e_base_ref, 0.0)
+        if e_scale > 0.0:
+            e = pen_e_w * _energy_error(pred, data, e_scale)
         if nrep:
             d = pen_d_w * _lam_residual(g_func, p, nrep)
             if trace_tol is not None:
@@ -397,12 +387,9 @@ def evaluate(g_func, data: dict) -> tuple:
     else:
         score = -(err + penalty_w * viol + trace_w * tr_err + lam_w * lam
                   + energy_w * e_err)
-    over_energy = e_err > e_ref
     if bad and not (soft_d or penalty_loss):
         score = -np.inf
     if bad_tr and not penalty_loss:
-        score = -np.inf
-    if over_energy and not penalty_loss:
         score = -np.inf
     p5_err_v, v_err_v, why = (_validity(params_opt, data) if validity
                               else (None, None, ''))
@@ -425,22 +412,18 @@ def evaluate(g_func, data: dict) -> tuple:
             f'{i + 1} {row}' for i, row in enumerate(lists))
     print(f'  [result] rel_err={err:.6f}  {blocks}  '
           f'bound_viol={viol:.4e}  trace_err={tr_err:.3e}  neg_eig={lam:.3e}  '
-          f'energy={e_err:.4g} (baseline {e_base_ref:.4g})  '
+          f'energy={e_err:.4g}  '
           f'score={score:.6f}  p*=[{p_str}]  iters={best.nit}')
     fitted = ', '.join(f'{v:.4g}' if u else 'unused' for v, u in zip(params_opt, used))
     if penalty_loss:
         note = ''.join(s for c, s in ((bad, '  PENALIZED: eig condition broken'),
-                                      (bad_tr, '  PENALIZED: trace condition broken'),
-                                      (pe > 0.0, '  PENALIZED: energy worse than PNOF5'))
+                                      (bad_tr, '  PENALIZED: trace condition broken'))
                        if c)
     else:
         note = ('  WARNING: D not positive semidefinite' if bad and soft_d
                 else '  REJECTED: D not positive semidefinite' if bad else '')
         if bad_tr:
             note += '  REJECTED: trace of the 2-RDM off N(N-1) by more than %g' % trace_tol
-        if over_energy:
-            note += ('  REJECTED: energy error %.4g above the PNOF5 baseline %.4g'
-                     % (e_err, e_ref))
     if over_cap:
         note += '  REJECTED: loss above the %g cap' % score_cap
     if bad_valid:
@@ -456,8 +439,7 @@ def evaluate(g_func, data: dict) -> tuple:
                     f'+ energy {pe:.4g})  {blocks}{note}  fitted params=[{fitted}]')
     else:
         feedback = (f'score={score:.4g}  {blocks}  '
-                    f'energy error={e_err:.4g} (reference functional {e_base_ref:.4g}, '
-                    f'{"BELOW" if e_err < e_base_ref * 0.999 else "matching" if e_err < e_base_ref * 1.001 else "above"} it)  '
+                    f'energy error={e_err:.4g}  '
                     f'inequality penalty={viol:.2g}  trace error={tr_err:.2g}  '
                     f'negative eigenvalue={lam:.2g}{note}  '
                     f'fitted params=[{fitted}]')

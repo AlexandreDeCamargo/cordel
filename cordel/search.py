@@ -328,8 +328,8 @@ NOF_AB_SYSTEM_PROMPT = (
     "one orbital pair, both in [0, 1] with a >= b. Your function returns out1, "
     "out2, out3, the J, K and L coefficients of the two-particle cumulant for that "
     "pair. Together they reconstruct the two-particle reduced density matrix Gamma "
-    "and the total electronic energy. The goal is a functional whose energy beats "
-    "the reference functional PNOF5 while Gamma stays N-representable.\n\n"
+    "and the total electronic energy. The goal is a functional whose energy matches "
+    "the reference energies of the data while Gamma stays N-representable.\n\n"
     "You will be shown Python code ending with an incomplete function. Each earlier "
     "version has a docstring with its results: the score (higher is better, 0 is "
     "perfect), the relative error of each of the three outputs, the four terms of "
@@ -348,8 +348,8 @@ NOF_AB_SYSTEM_PROMPT = (
     "2*out3 (with its sign) between orbitals p and q must have no negative "
     "eigenvalue. This second part couples all pairs at once; "
     "abs(out3) <= sqrt(a*b) on each pair is necessary but not sufficient.\n"
-    "- energy: how much the energy error is above PNOF5's; it is zero when the "
-    "functional matches or beats PNOF5.\n"
+    "- energy: the energy error against the reference energies of the data; it is "
+    "zero only when the functional reproduces them.\n"
     "A nonzero penalty does not discard a candidate, but it lowers the score by its "
     "value. Fix the largest term first.\n\n"
     "How params work:\n"
@@ -994,10 +994,6 @@ def run_nof(
     data['validity'] = validity
     data['no_pairing'] = no_pairing
     data['penalty_loss'] = penalty_loss
-    if no_pairing:
-        data['e_pnof5_ref'] = _pnof5_reference_error(
-            molecules, basis, r_range, n_geom, rmin, rmax,
-            live_tol, method, doci_orbitals, use_mom, calc_dir)
     data['validity_basis'] = validity_basis
     data['validity_molecule'] = molecules[0]
     if validity:
