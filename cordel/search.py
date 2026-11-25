@@ -948,6 +948,7 @@ def run_nof(
     validity_basis: str = '',
     validity_geoms: str = '',
     validity_margin: float = 0.1,
+    validity_frozen: bool = False,
     trace_tol: float | None = 1e-4,
     mag_eps: float | None = None,
     target_floor: float | None = None,
@@ -1015,13 +1016,16 @@ def run_nof(
         data['validity_e_ref'] = ev
         data['validity_basis'] = vbasis
         data['validity_margin'] = validity_margin
-        data['validity_frozen'] = True
-        p5 = pynof_check.reference_curve(molecules[0], vbasis, rv, ipnof=5, frozen=True)
+        data['validity_frozen'] = validity_frozen
+        p5 = pynof_check.reference_curve_isolated(molecules[0], vbasis, rv,
+                                                  ipnof=5,
+                                                  frozen=validity_frozen)
         p5_err = pynof_check.curve_error(p5, ev)
         data['validity_p5_err'] = None if p5_err != p5_err else p5_err
         n_bad = int(_np.sum(~_np.isfinite(_np.asarray(p5, dtype=float))))
-        print('  validity: %s/%s, %d geometries R = [%.2f, %.2f], frozen orbitals, '
+        print('  validity: %s/%s, %d geometries R = [%.2f, %.2f], %s orbitals, '
               'reference = %s' % (molecules[0], vbasis, len(rv), min(rv), max(rv),
+                                  'frozen' if validity_frozen else 'optimized',
                                   method.upper()))
         print('    PNOF5 baseline |E-E_%s| = %s mHa%s; collapse floor %.2f Ha'
               % (method.upper(),
@@ -1043,7 +1047,8 @@ def run_nof(
                        'psd_polish': psd_polish, 'residual': residual,
                        'energy_gate': energy_gate, 'no_pairing': no_pairing,
                        'penalty_loss': penalty_loss, 'validity': validity,
-                       'validity_basis': validity_basis, 'mag_eps': mag_eps, 'target_floor': target_floor, 'd_tol': d_tol,
+                       'validity_basis': validity_basis,
+                       'validity_frozen': validity_frozen, 'mag_eps': mag_eps, 'target_floor': target_floor, 'd_tol': d_tol,
                        'systems': [{
                 'molecule': s['molecule'],
                 'basis': basis,
@@ -1301,7 +1306,7 @@ def cli() -> None:
     parser.add_argument('--nof-validity', action='store_true',
                         help='score candidates by mean |E_opt - E_exact| over the '
                              'scan geometries, running each through PyNOF with '
-                             'frozen orbitals (nof, default: off)')
+                             'optimized orbitals (nof, default: off)')
     parser.add_argument('--nof-validity-basis', default='',
                         help='basis for the PyNOF validity check (nof, default: the '
                              'search basis)')
@@ -1312,6 +1317,10 @@ def cli() -> None:
                         help='reject when the optimised energy falls this far below '
                              'the exact energy at any geometry, in Ha; negative '
                              'disables (nof, default: 0.1)')
+    parser.add_argument('--nof-validity-frozen', action='store_true',
+                        help='hold the orbitals at the Hartree-Fock guess in the '
+                             'PyNOF validity check instead of optimizing them '
+                             '(nof, default: off)')
     parser.add_argument('--nof-trace-tol', type=float, default=1e-6,
                         help='reject when |Tr Gamma - N(N-1)| exceeds this at any geometry; '
                              'negative disables (nof, default: 1e-8)')
@@ -1384,6 +1393,7 @@ def cli() -> None:
         validity_basis=args.nof_validity_basis,
         validity_geoms=args.nof_validity_geoms,
         validity_margin=args.nof_validity_margin,
+        validity_frozen=args.nof_validity_frozen,
         trace_tol=(None if args.nof_trace_tol < 0 else args.nof_trace_tol),
         mag_eps=args.nof_mag_eps,
         target_floor=args.nof_target_floor,

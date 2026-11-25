@@ -111,6 +111,24 @@ def reference_curve(molecule, basis, r_values, ipnof=5, frozen=True,
                 continuation=continuation)
 
 
+def _ref_worker(q, args):
+    q.put(reference_curve(*args))
+
+
+def reference_curve_isolated(molecule, basis, r_values, ipnof=5, frozen=True,
+                             continuation=True):
+    import multiprocessing as mp
+    ctx = mp.get_context('spawn')
+    q = ctx.Queue()
+    p = ctx.Process(target=_ref_worker,
+                    args=(q, (molecule, basis, list(r_values), ipnof, frozen,
+                              continuation)))
+    p.start()
+    out = q.get()
+    p.join()
+    return out
+
+
 def curve_error(e_nof, e_ref):
     a = np.asarray(e_nof, dtype=np.float64)
     b = np.asarray(e_ref, dtype=np.float64)
