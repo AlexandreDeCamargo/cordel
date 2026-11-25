@@ -192,6 +192,7 @@ def main(
             num_predict=max_tokens,
             system_prompt=system_prompt,
             timeout=timeout_seconds,
+            no_thinking=no_thinking,
         )
 
     samplers = [
@@ -944,10 +945,9 @@ def run_nof(
     no_pairing: bool = False,
     penalty_loss: bool = False,
     validity: bool = False,
-    validity_basis: str = '6-31g',
+    validity_basis: str = '',
     validity_geoms: str = '',
     validity_margin: float = 0.1,
-    validity_weight: float = 0.0,
     trace_tol: float | None = 1e-4,
     mag_eps: float | None = None,
     target_floor: float | None = None,
@@ -997,21 +997,37 @@ def run_nof(
     data['validity_basis'] = validity_basis
     data['validity_molecule'] = molecules[0]
     if validity:
-        from cordel import pynof_check
-        rv = (tuple(float(x) for x in validity_geoms.split(','))
-              if validity_geoms else pynof_check.DEFAULT_GEOMS)
-        data['validity_r_values'] = rv
-        data['validity_margin'] = validity_margin
-        data['valid_w'] = validity_weight
-        d_list, p_list = pynof_check.curve_references(molecules[0], validity_basis, rv)
-        data['validity_e_doci'] = d_list
-        data['validity_e_pnof5'] = p_list
         import numpy as _np
-        _p5 = float(_np.mean(_np.abs(_np.asarray(p_list) - _np.asarray(d_list))))
-        print('  validity curve: R = %s (%s/%s); PNOF5 misses DOCI by %.1f mHa '
-              'on average, collapse floor %.2f Ha below DOCI, weight %g'
-              % (', '.join('%.2f' % r for r in rv), molecules[0], validity_basis,
-                 1e3 * _p5, validity_margin, validity_weight))
+        from cordel import pynof_check
+        vbasis = validity_basis or basis
+        if molecules[0] not in pynof_check.molecules():
+            raise ValueError(
+                '--nof-validity does not know %r; known molecules: %s'
+                % (molecules[0], ', '.join(pynof_check.molecules())))
+        rv = [float(x) for x in systems[0]['r_values']]
+        ev = [float(x) for x in systems[0]['e_fci']]
+        if validity_geoms:
+            want = [float(x) for x in validity_geoms.split(',')]
+            keep = [int(_np.argmin(_np.abs(_np.asarray(rv) - w))) for w in want]
+            rv = [rv[i] for i in keep]
+            ev = [ev[i] for i in keep]
+        data['validity_r_values'] = rv
+        data['validity_e_ref'] = ev
+        data['validity_basis'] = vbasis
+        data['validity_margin'] = validity_margin
+        data['validity_frozen'] = True
+        p5 = pynof_check.reference_curve(molecules[0], vbasis, rv, ipnof=5, frozen=True)
+        p5_err = pynof_check.curve_error(p5, ev)
+        data['validity_p5_err'] = None if p5_err != p5_err else p5_err
+        n_bad = int(_np.sum(~_np.isfinite(_np.asarray(p5, dtype=float))))
+        print('  validity: %s/%s, %d geometries R = [%.2f, %.2f], frozen orbitals, '
+              'reference = %s' % (molecules[0], vbasis, len(rv), min(rv), max(rv),
+                                  method.upper()))
+        print('    PNOF5 baseline |E-E_%s| = %s mHa%s; collapse floor %.2f Ha'
+              % (method.upper(),
+                 '%.1f' % (1e3 * p5_err) if p5_err == p5_err else 'n/a',
+                 '' if not n_bad else ' (%d geometries failed)' % n_bad,
+                 validity_margin))
     data['mag_eps'] = mag_eps
     data['d_tol'] = d_tol
     data['trace_tol'] = trace_tol
@@ -1283,21 +1299,22 @@ def cli() -> None:
     parser.add_argument('--nof-target-floor', type=float, default=None, metavar='T',
                         help='drop rows whose largest |target| is below T and hold them at zero cumulant, selecting the learned pairs by magnitude instead of by the pairing (nof, default: off; 0.1 is contamination-free for N2)')
     parser.add_argument('--nof-validity', action='store_true',
-                        help='reject candidates whose variationally optimised energy collapses below the PNOF5 reference, checked with PyNOF (nof, default: off)')
-    parser.add_argument('--nof-validity-basis', default='6-31g',
-                        help='basis for the PyNOF validity check (nof, default: 6-31g)')
+                        help='score candidates by mean |E_opt - E_exact| over the '
+                             'scan geometries, running each through PyNOF with '
+                             'frozen orbitals (nof, default: off)')
+    parser.add_argument('--nof-validity-basis', default='',
+                        help='basis for the PyNOF validity check (nof, default: the '
+                             'search basis)')
     parser.add_argument('--nof-validity-geoms', default='',
-                        help='comma-separated bond lengths for the validity curve '
-                             '(nof, default: 1.1,1.4,1.8,2.2,3.0)')
+                        help='comma-separated bond lengths to subset the validity '
+                             'curve (nof, default: every geometry in the scan)')
     parser.add_argument('--nof-validity-margin', type=float, default=0.1,
-                        help='reject when E_opt falls this far below E_DOCI at any '
-                             'geometry, in Ha (nof, default: 0.1)')
+                        help='reject when the optimised energy falls this far below '
+                             'the exact energy at any geometry, in Ha; negative '
+                             'disables (nof, default: 0.1)')
     parser.add_argument('--nof-trace-tol', type=float, default=1e-6,
                         help='reject when |Tr Gamma - N(N-1)| exceeds this at any geometry; '
                              'negative disables (nof, default: 1e-8)')
-    parser.add_argument('--nof-validity-weight', type=float, default=0.0,
-                        help='weight on mean |E_opt - E_DOCI| in the loss '
-                             '(nof, default: 0 = reject only)')
     parser.add_argument('--nof-seeds', choices=sorted(NOF_SEED_SETS), default='strong',
                         help='strong: seed the islands with the known functional '
                              'form  |  minimal: start only from the dummy body so '
@@ -1367,7 +1384,6 @@ def cli() -> None:
         validity_basis=args.nof_validity_basis,
         validity_geoms=args.nof_validity_geoms,
         validity_margin=args.nof_validity_margin,
-        validity_weight=args.nof_validity_weight,
         trace_tol=(None if args.nof_trace_tol < 0 else args.nof_trace_tol),
         mag_eps=args.nof_mag_eps,
         target_floor=args.nof_target_floor,

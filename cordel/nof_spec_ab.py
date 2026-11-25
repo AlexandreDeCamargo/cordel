@@ -253,15 +253,16 @@ def _validity(params, data):
         from cordel import pynof_check
     except Exception:
         return None, None, 'pynof_check unavailable'
-    return pynof_check.check_curve(
+    v_err, _e, why = pynof_check.check_curve(
         body, params,
         molecule=str(data.get('validity_molecule', 'N2')),
         basis=str(data.get('validity_basis', '6-31g')),
-        r_values=tuple(data.get('validity_r_values', pynof_check.DEFAULT_GEOMS)),
+        r_values=list(data.get('validity_r_values', ())),
+        e_ref=list(data.get('validity_e_ref', ())),
         no_pairing=bool(data.get('no_pairing', False)),
-        e_doci=data.get('validity_e_doci'),
-        e_pnof5=data.get('validity_e_pnof5'),
+        frozen=bool(data.get('validity_frozen', True)),
         margin=float(data.get('validity_margin', 0.1)))
+    return data.get('validity_p5_err'), v_err, why
 
 
 @cordel.run
@@ -281,7 +282,6 @@ def evaluate(g_func, data: dict) -> tuple:
     full_d = bool(data.get('full_d', False))
     soft_d = bool(data.get('soft_d', False))
     validity = bool(data.get('validity', False))
-    valid_w = float(data.get('valid_w', 0.0))
     psd_polish_on = bool(data.get('psd_polish', False))
     mag_eps = data.get('mag_eps')
     d_tol = data.get('d_tol')
@@ -381,8 +381,15 @@ def evaluate(g_func, data: dict) -> tuple:
     tr_err, lam, bad, bad_tr = (_nrep(g_func, params_opt, nrep, d_tol, trace_tol)
                                 if nrep else (0.0, 0.0, False, False))
     e_err = _energy_error(pred, data, e_scale)
+    p5_err_v, v_err_v, why = (_validity(params_opt, data) if validity
+                              else (None, None, ''))
+    bad_valid = bool(why)
+    if validity and v_err_v is not None:
+        e_err = v_err_v / e_scale if e_scale > 0.0 else v_err_v
     if penalty_loss:
         pt, pd, pe = penalty_terms(params_opt, pred)
+        if validity and v_err_v is not None:
+            pe = pen_e_w * e_err
         score = -(err + (pe + pd + pt))
     else:
         score = -(err + penalty_w * viol + trace_w * tr_err + lam_w * lam
@@ -391,12 +398,7 @@ def evaluate(g_func, data: dict) -> tuple:
         score = -np.inf
     if bad_tr and not penalty_loss:
         score = -np.inf
-    p5_err_v, v_err_v, why = (_validity(params_opt, data) if validity
-                              else (None, None, ''))
-    bad_valid = bool(why)
-    if validity and v_err_v is not None:
-        score -= valid_w * v_err_v
-    if bad_valid:
+    if bad_valid and (v_err_v is None or not penalty_loss):
         score = -np.inf
     over_cap = np.isfinite(score) and score < -score_cap
     if over_cap:
@@ -427,16 +429,19 @@ def evaluate(g_func, data: dict) -> tuple:
     if over_cap:
         note += '  REJECTED: loss above the %g cap' % score_cap
     if bad_valid:
-        note += '  REJECTED: %s' % why
-    elif validity and v_err_v is not None:
-        note += ('  variational |E-E_DOCI|=%.1f mHa over %d geometries '
-                 '(PNOF5 %.1f mHa, %s)'
-                 % (1e3 * v_err_v, len(data.get('validity_r_values', (1,))),
-                    1e3 * p5_err_v,
-                    'BEATS PNOF5' if v_err_v < p5_err_v else 'worse'))
+        note += '  %s: %s' % (
+            'PENALIZED' if (penalty_loss and v_err_v is not None) else 'REJECTED', why)
+    if validity and v_err_v is not None:
+        note += ('  PyNOF |E-E_exact|=%.1f mHa over %d geometries'
+                 % (1e3 * v_err_v, len(data.get('validity_r_values', ()))))
+        if p5_err_v is not None:
+            note += (' (PNOF5 %.1f mHa, %s)'
+                     % (1e3 * p5_err_v,
+                        'BEATS PNOF5' if v_err_v < p5_err_v else 'worse'))
     if penalty_loss:
+        ename = 'PyNOF energy' if (validity and v_err_v is not None) else 'energy'
         feedback = (f'score={score:.4g} = -(fit {err:.4g} + trace {pt:.4g} + eig {pd:.4g} '
-                    f'+ energy {pe:.4g})  {blocks}{note}  fitted params=[{fitted}]')
+                    f'+ {ename} {pe:.4g})  {blocks}{note}  fitted params=[{fitted}]')
     else:
         feedback = (f'score={score:.4g}  {blocks}  '
                     f'energy error={e_err:.4g}  '

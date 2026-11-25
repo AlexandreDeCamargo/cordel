@@ -108,10 +108,12 @@ class CodeLlamaLLM(LLM):
         num_predict: int = 256,
         system_prompt: str | None = None,
         timeout: int = 600,
+        no_thinking: bool = False,
     ) -> None:
         super().__init__(samples_per_prompt)
         self._model = model
         self._timeout = timeout
+        self._no_thinking = no_thinking
         self._chat_url = f"{host}/api/chat"
         self._temperature = temperature
         self._top_p = top_p
@@ -128,6 +130,7 @@ class CodeLlamaLLM(LLM):
                 {"role": "user", "content": prompt},
             ],
             "stream": False,
+            **({"think": False} if self._no_thinking else {}),
             "options": {
                 "temperature": self._temperature,
                 "top_p": self._top_p,
